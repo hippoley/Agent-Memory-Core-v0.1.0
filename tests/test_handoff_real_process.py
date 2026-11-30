@@ -178,6 +178,45 @@ def test_real_api_provider_and_agent_process_restart(tmp_path, kill_after_provid
             cwd=ROOT, env=env, capture_output=True, text=True, timeout=35)
         assert rejected_source.returncode != 0
         assert "SOURCE_SIGNATURE_INVALID" in rejected_source.stderr
+        # Revocation committed BEFORE source verification must fail closed:
+        # no durable effect intent or Provider record may exist.
+        revoked_db = PostgresMemory(env["MEMORY_TEST_DSN"])
+        try:
+            with revoked_db.conn.transaction():
+                revoked_db.conn.execute(
+                    """UPDATE memory_knowledge_source_revisions
+                       SET revoked_at=clock_timestamp()
+                       WHERE tenant_id=%s AND subject_id=%s
+                         AND predicate='payment_period'""",
+                    (tenant, subject))
+        finally:
+            revoked_db.close()
+        revoked_worker = subprocess.run(
+            verified_worker_args,
+            cwd=ROOT, env=env, capture_output=True, text=True, timeout=35)
+        assert revoked_worker.returncode != 0
+        assert "SOURCE_AUTHORITY_NOT_ACTIVE" in revoked_worker.stderr
+        audit_db = PostgresMemory(env["MEMORY_TEST_DSN"])
+        try:
+            assert audit_db.conn.execute(
+                "SELECT COUNT(*) FROM memory_task_effects WHERE task_id=%s::uuid",
+                (manifest["task_id"],)).fetchone()[0] == 0
+        finally:
+            audit_db.close()
+        with sqlite3.connect(db_path) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM effect_events").fetchone()[0] == 0
+        # Restore the test issuer's current revision solely for the positive
+        # control; this does not make revocation reversible in production.
+        restored = PostgresMemory(env["MEMORY_TEST_DSN"])
+        try:
+            with restored.conn.transaction():
+                restored.conn.execute(
+                    """UPDATE memory_knowledge_source_revisions SET revoked_at=NULL
+                       WHERE tenant_id=%s AND subject_id=%s
+                         AND predicate='payment_period'""",
+                    (tenant, subject))
+        finally:
+            restored.close()
         # Signed source verification is advisory, not a Provider capability.
         # A dedicated Worker must still claim a fenced lease and
         # atomically register the real checkpoint + effect intent.

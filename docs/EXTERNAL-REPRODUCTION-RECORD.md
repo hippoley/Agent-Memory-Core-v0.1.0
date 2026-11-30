@@ -8,7 +8,7 @@ Endpoint URLs or identity credentials into a public GitHub Issue.
 ## 1. Scope: choose exactly one outcome
 
 - [ ] **Public `main` user journey** — independent clean install, authenticated API/browser, write, revise, current/history, forget, stop/restart/readback
-- [ ] **Experimental offline conformance** — 12 vector fixtures from **PR #69's exact recorded SHA**, separate from released `main`
+- [ ] **Published offline conformance** — 12 vectors and verifier in public `main`, record exact SHA
 - [ ] **Experimental multi-cloud** — PR #71 candidate adapter, clearly distinguish fake-client/real PostgreSQL/real-cloud evidence
 - [ ] **Effect continuity** — only report what an independent Provider receipt and durable task ledger actually prove
 
@@ -42,11 +42,12 @@ Use the install prerequisites in [README](../README.md) and the
 [local demo guide](LOCAL-DEMO.zh-CN.md). Do not switch to a PR branch to
 claim a public-main acceptance.
 
-For the **experimental conformance verifier**, use the explicitly documented
-SHA in [PR #69](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/pull/69)
-and run `python -I -S tools/run_continuity_vectors.py`. It is **not
-available on public main until merged**. A passing offline ledger fixture
-never proves the authenticity or physical independence of the provided events.
+For the **published conformance verifier**, use the same public `main` clone,
+record `git rev-parse HEAD`, and run
+`python -I -S tools/run_continuity_vectors.py`. The files were published through
+[PR #69](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/pull/69).
+A passing offline ledger fixture never proves authorization, source authenticity,
+physical execution, snapshot atomicity, or independent adoption.
 
 ## 3. Evidence ledger
 

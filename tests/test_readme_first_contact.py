@@ -27,6 +27,14 @@ def test_first_contact_precedes_full_stack_and_describes_boundaries():
         assert "third_party_adoption_verified=false" in text
         assert "Docker Compose v2" in text
         assert "issues/70" in text
+    acceptance_guide = ROOT / "docs/LOCAL-ACCEPTANCE-AND-RECOVERY.md"
+    assert acceptance_guide.is_file()
+    detail = acceptance_guide.read_text(encoding="utf-8")
+    assert "docs/LOCAL-ACCEPTANCE-AND-RECOVERY.md" in english
+    assert "python scripts/check_restart_persistence.py capture" in detail
+    assert "python scripts/check_restart_persistence.py verify" in detail
+    assert "AGENT_MEMORY_CORE_LOCAL_DEMO_READY" in detail
+    assert "issues/57" in detail
     assert (ROOT / "tools/run_continuity_vectors.py").is_file()
     assert (ROOT / "tools/verify_continuity_receipt.py").is_file()
     assert (ROOT / "conformance/vectors/continuity-ledger-v1.json").is_file()

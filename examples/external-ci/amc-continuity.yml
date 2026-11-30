@@ -1,0 +1,43 @@
+# Copy this file into ANOTHER repository as .github/workflows/amc-continuity.yml.
+# This is not evidence that an external project has adopted AMC.
+name: AMC continuity ledger contract
+on:
+  workflow_dispatch:
+  push:
+  pull_request:
+jobs:
+  conformance:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout your consumer repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Get immutable AMC conformance publication
+        uses: actions/checkout@v4
+        with:
+          repository: hippoley/Agent-Memory-Core-v0.1.0
+          ref: 7ea81d242f471374e58b60eb34287696e2f95d55
+          path: amc-contract
+          persist-credentials: false
+      - name: Set up isolated Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run frozen ledger decisions
+        shell: bash
+        run: |
+          cd amc-contract
+          python -I -S tools/run_continuity_vectors.py > /tmp/amc-continuity-report.json
+          python - <<'PY'
+          import json
+          report = json.load(open('/tmp/amc-continuity-report.json', encoding='utf-8'))
+          assert report['schema'] == 'amc.continuity-vector-report.v1'
+          assert report['cases'] == report['passed'] == 12
+          assert report['failed'] == 0 and report['all_passed'] is True
+          assert report['physical_execution_verified'] is False
+          assert report['third_party_adoption_verified'] is False
+          print('AMC offline conformance: 12/12. No physical-effect or adoption claim.')
+          PY

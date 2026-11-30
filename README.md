@@ -79,7 +79,7 @@ The source is [one pure-stdlib verifier](tools/verify_continuity_receipt.py),
 `python -I -S tools/run_continuity_vectors.py --verifier /path/to/candidate.py`
 (see [#70](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/issues/70)).
 Never treat passing self-supplied JSON as evidence of a real physical action.
-For a concrete outside-repository integration, copy the [immutable-SHA-pinned consumer CI example](examples/external-ci/README.md); its existence here **is not proof** that a third-party has adopted AMC.
+For an outside-repository integration, see the [immutable-SHA-pinned consumer CI example](examples/external-ci/README.md). **It now fails unless your repository supplies its own `continuity_verifier.py` and passes the 12 frozen vectors**; rerunning AMC's reference verifier alone is not an independent compatibility test. The example's existence here **is not proof** of third-party adoption.
 
 ### B · Real localhost product
 

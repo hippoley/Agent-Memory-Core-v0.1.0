@@ -526,6 +526,10 @@ def test_real_api_provider_and_agent_process_restart(tmp_path, kill_after_provid
         assert len({e[0] for e in events}) == 1
         from agent_memory_core.sdk import MemoryClient
         with MemoryClient(env["MEMORY_API_URL"], key, tenant_id=tenant) as reader:
+            task_record = reader.get_task(manifest["task_id"])
+            assert task_record["status"] == "completed"
+            assert task_record["task_type"] == "continuity.supplier.approval.v1"
+            assert task_record["input"]["required_effect_keys"] == ["supplier-approval-request"]
             claims = reader.recall(subject)["items"]
         decisions = [c for c in claims if c["predicate"] == "handoff_decision"]
         assert len(decisions) == 1

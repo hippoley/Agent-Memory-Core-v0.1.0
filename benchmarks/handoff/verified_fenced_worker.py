@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import time
 
 from agent_memory_core.postgres_source_authority import review_registry_handoff_claim
 from agent_memory_core.sdk import MemoryClient
@@ -34,7 +35,7 @@ def main():
     def verify_source_in_intent_transaction(conn):
         # The source registry, current revision and producer key are locked
         # until the fenced effect intent commits or the transaction rolls back.
-        return review_registry_handoff_claim(
+        decision = review_registry_handoff_claim(
             conn=conn, accepted_handoff=accepted,
             signed_source_envelope=signed,
             tenant_id=tenant, subject_id=a.subject_id,
@@ -42,6 +43,18 @@ def main():
             proposed_value={"payment_period": "quarterly"},
             requested_use="plan",
         )
+        # Test-only deterministic barrier. The outer register_intent
+        # transaction still holds FOR SHARE source/key locks at this point.
+        gate = os.environ.get("AMC_TEST_SOURCE_ADMISSION_GATE")
+        if gate and decision.state == "VERIFIED":
+            marker = Path(gate)
+            marker.write_text("source-verified-lock-held", encoding="utf-8")
+            until = time.monotonic() + 15
+            while not Path(gate + ".release").exists():
+                if time.monotonic() >= until:
+                    raise TimeoutError("source-admission test barrier timed out")
+                time.sleep(0.02)
+        return decision
 
     result = register_intent(
         tenant_id=tenant, task_id=a.task_id, handoff_id=a.handoff_id,

@@ -72,7 +72,8 @@ def test_real_api_provider_and_agent_process_restart(tmp_path, kill_after_provid
     gate = str(tmp_path / "provider-committed")
     provider_token = secrets.token_urlsafe(32)
     provider_env = {**env, "PROVIDER_EFFECT_TOKEN": provider_token,
-                    "PROVIDER_REQUIRE_AMC_FENCE": "1"}
+                    "PROVIDER_REQUIRE_AMC_FENCE": "1",
+                    "PROVIDER_REQUIRE_SIGNED_SOURCE": "1"}
     api = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "benchmarks.handoff.api_fixture:app",
          "--host", "127.0.0.1", "--port", str(api_port)],
@@ -178,6 +179,37 @@ def test_real_api_provider_and_agent_process_restart(tmp_path, kill_after_provid
             cwd=ROOT, env=env, capture_output=True, text=True, timeout=35)
         assert rejected_source.returncode != 0
         assert "SOURCE_SIGNATURE_INVALID" in rejected_source.stderr
+        # A test-only legacy Worker can still register an unsigned fenced
+        # intent. It must not enter a strict verified-source Provider even
+        # with the correct Worker identity and the executor bearer token.
+        from agent_memory_core.sdk import MemoryClient
+        from benchmarks.handoff.fenced_worker import register_intent
+        from urllib.request import Request
+        from urllib.error import HTTPError
+        with MemoryClient(env["MEMORY_API_URL"], key, tenant_id=tenant) as api_client:
+            unsigned_task = api_client.create_task(
+                task_type="continuity.unsigned-denial.v1",
+                input={"goal": "prove unsigned intent is rejected"})
+        unsigned_intent = register_intent(
+            tenant_id=tenant, task_id=unsigned_task["task_id"],
+            handoff_id="unsigned-" + uuid4().hex, subject_id=subject,
+            period="quarterly")
+        unsigned_post = Request(
+            f"http://127.0.0.1:{provider_port}/effects",
+            data=json.dumps(unsigned_intent["effect_request"]).encode(),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + provider_token,
+                "X-AMC-Tenant": tenant,
+                "X-AMC-Task": unsigned_task["task_id"],
+                "X-AMC-Worker": unsigned_intent["worker_id"],
+                "X-AMC-Epoch": str(unsigned_intent["lease_epoch"]),
+            }, method="POST")
+        with pytest.raises(HTTPError) as unsigned_denied:
+            urlopen(unsigned_post, timeout=3)
+        assert unsigned_denied.value.code == 403
+        with sqlite3.connect(db_path) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM effect_events").fetchone()[0] == 0
         # Revocation committed BEFORE source verification must fail closed:
         # no durable effect intent or Provider record may exist.
         revoked_db = PostgresMemory(env["MEMORY_TEST_DSN"])

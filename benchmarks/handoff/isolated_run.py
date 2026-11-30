@@ -169,8 +169,9 @@ def agent_a(subject_id: str):
     """Seed one task and source-linked policy facts, then issue a durable handoff."""
     with amc_client() as api:
         task = api.create_task(
-            task_type="example.memory.batch.organize",
-            input={"goal": "review supplier and request approval, never pay"})
+            task_type="continuity.supplier.approval.v1",
+            input={"goal": "review supplier and request approval, never pay",
+                   "required_effect_keys": ["supplier-approval-request"]})
         now = datetime.now(timezone.utc).isoformat()
         # Real revision rather than a preconstructed current claim:
         # Agent A first stores outdated v2 monthly policy, then corrects to

@@ -82,6 +82,13 @@ def provider_fence(event, headers):
                 yield False
                 return
             source = checkpoint.get("source_authority")
+            # Strict verified-handoff simulation requires independently
+            # registered source binding. A generic fenced effect remains
+            # valid under the default (non-strict) fixture policy; it cannot
+            # enter the verified Provider simply by retaining an old token.
+            if os.environ.get("PROVIDER_REQUIRE_SIGNED_SOURCE") == "1" and source is None:
+                yield False
+                return
             if source is not None:
                 if (not isinstance(source, dict)
                         or any(not isinstance(source.get(field), str)

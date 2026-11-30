@@ -8,6 +8,39 @@
 
 不是另一个聊天记录列表，也不是在向量数据库外面包一个 `remember()`。我们的核心问题是：**当 Agent 记住了旧事实，也接收了新纠正，谁来保证下一次行动依据的是有效、可追溯的版本？**
 
+## 第一次接触：先验证成果，再决定是否部署整套 AMC
+
+现在公共 `main` 有两条独立可执行的入口，不需要先了解 PostgreSQL、AGE 或 Temporal。
+
+| 你想验证的内容 | 环境前提 | 成功意味着什么 |
+|---|---|---|
+| **A · Agent 连续性一致性协议** | Git + Python 3.10+，无需 Docker、数据库、云凭据或安装依赖 | 已发布的标准库验证器对 12 个冻结任务/Effect 向量给出一致结果 |
+| **B · AMC 本地产品** | Git + Python 3.10+ + Docker Compose v2 | 公共 API、事实纠正、历史回读、SDK 和浏览器能在本机运行 |
+
+**A · 最小可复现入口（推荐外部维护者先运行）**
+
+```bash
+git clone --branch main --single-branch https://github.com/hippoley/Agent-Memory-Core-v0.1.0.git
+cd Agent-Memory-Core-v0.1.0
+git rev-parse HEAD
+python -I -S tools/run_continuity_vectors.py
+```
+
+预期 JSON：`cases=12`、`passed=12`、`failed=0`、`all_passed=true`；
+`physical_execution_verified=false` 与 `third_party_adoption_verified=false`。
+这只证明**输入的任务/效果 JSON 账本内部一致**，并不证明来源授权、现实操作发生、因果归属，也不代表已有人依赖 AMC。欢迎独立实现并在 [Issue #70](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/issues/70) 留下 SHA、输出与代码链接。
+
+**B · 本地完整产品**
+
+```bash
+python -m pip install -e '.[api,postgres]'
+python scripts/demo_local.py
+```
+
+它启动本机环回地址上的真实 PostgreSQL/API 与 SDK 演示，需 Docker Compose v2。完整安装、修订、重启和故障说明见[英文 README](../README.md#quickstart)与[外部复现模板](EXTERNAL-REPRODUCTION-RECORD.md)。没有非作者独立安装收据之前，不能将内部 CI 宣称为第三方验收。
+
+**边界：** PR #64 的来源授权/Provider 恢复流程、PR #71 的 AWS／阿里云／Azure 三云候选适配器均未合并，不属于当前 `main` 的完整产品能力。
+
 ## 视觉系统：Bsph Blue
 
 现在 README 的三张 SVG 配图采用一致的视觉规范：**白底、宝蓝 `#125CFF`、深海军蓝字体、细网格、证据标注与版本线索**。这与实验性 **Memory Observatory** 的视觉方向一致；它不是独立的新记忆数据库。

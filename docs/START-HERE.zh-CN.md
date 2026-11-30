@@ -28,7 +28,9 @@ python -I -S tools/run_continuity_vectors.py
 
 预期 JSON：`cases=12`、`passed=12`、`failed=0`、`all_passed=true`；
 `physical_execution_verified=false` 与 `third_party_adoption_verified=false`。
-这只证明**输入的任务/效果 JSON 账本内部一致**，并不证明来源授权、现实操作发生、因果归属，也不代表已有人依赖 AMC。欢迎独立实现并在 [Issue #70](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/issues/70) 留下 SHA、输出与代码链接。
+这只证明**输入的任务/效果 JSON 账本内部一致**，并不证明来源授权、现实操作发生、因果归属，也不代表已有人依赖 AMC。欢迎独立实现并在 [Issue #70](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/issues/70) 留下 SHA、输出与代码链接。 
+
+**真正接入第三方 CI**：可以复制[外部项目 Actions 示例](../examples/external-ci/README.md)，但必须由外部仓库提供自己的 `continuity_verifier.py` 并通过同一批 12 个向量；仅运行 AMC 自带的验证器不算独立兼容实现。这个入口不会自动证明任何物理动作。
 
 **B · 本地完整产品**
 

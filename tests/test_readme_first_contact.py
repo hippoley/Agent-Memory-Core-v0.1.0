@@ -46,6 +46,9 @@ def test_first_contact_precedes_full_stack_and_describes_boundaries():
     assert "python -I -S tools/run_continuity_vectors.py" in sample
     assert "physical_execution_verified" in sample
     assert "third_party_adoption_verified" in sample
+    assert 'test -f "${GITHUB_WORKSPACE}/continuity_verifier.py"' in sample
+    assert '--verifier "${GITHUB_WORKSPACE}/continuity_verifier.py"' in sample
+    assert "Run same frozen decisions against consumer-owned implementation" in sample
 
 
 def test_readme_offline_command_is_executable_without_amc_install():
@@ -59,4 +62,27 @@ def test_readme_offline_command_is_executable_without_amc_install():
     assert (report["cases"], report["passed"], report["failed"]) == (12, 12, 0)
     assert report["all_passed"] is True
     assert report["physical_execution_verified"] is False
+    assert report["third_party_adoption_verified"] is False
+
+
+def test_external_conformance_harness_rejects_always_pass_candidate(tmp_path):
+    """A downstream CI must fail if a consumer implementation cheats with PASS."""
+    candidate = tmp_path / "continuity_verifier.py"
+    candidate.write_text(
+        "import json\n"
+        "print(json.dumps({'decision': 'PASS', 'reasons': ['LEDGER_CONSISTENT_ONLY'], "
+        "'physical_effect_verified': False, 'actor_authorization_verified': False, "
+        "'snapshot_authenticity_verified': False}))\n",
+        encoding="utf-8",
+    )
+    completed = subprocess.run(
+        [sys.executable, "-I", "-S", str(ROOT / "tools/run_continuity_vectors.py"),
+         "--verifier", str(candidate)],
+        cwd=ROOT, capture_output=True, text=True, timeout=45,
+    )
+    assert completed.returncode != 0
+    report = json.loads(completed.stdout)
+    assert report["all_passed"] is False
+    assert report["failed"] > 0
+    assert report["passed"] > 0  # stub executed; it did not merely crash
     assert report["third_party_adoption_verified"] is False

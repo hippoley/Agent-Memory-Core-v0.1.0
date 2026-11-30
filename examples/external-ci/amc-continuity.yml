@@ -26,7 +26,14 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Run frozen ledger decisions
+      - name: Require an independently maintained consumer verifier
+        shell: bash
+        run: |
+          test -f "${GITHUB_WORKSPACE}/continuity_verifier.py" || {
+            echo 'Missing continuity_verifier.py in consumer repo. Implement the AMC JSON file-path CLI contract; do not copy the reference verifier.' >&2
+            exit 1
+          }
+      - name: Run frozen ledger decisions against upstream reference
         shell: bash
         run: |
           cd amc-contract
@@ -39,5 +46,22 @@ jobs:
           assert report['failed'] == 0 and report['all_passed'] is True
           assert report['physical_execution_verified'] is False
           assert report['third_party_adoption_verified'] is False
-          print('AMC offline conformance: 12/12. No physical-effect or adoption claim.')
+          print('AMC reference baseline: 12/12. No physical-effect or adoption claim.')
+          PY
+      - name: Run same frozen decisions against consumer-owned implementation
+        shell: bash
+        run: |
+          cd amc-contract
+          python -I -S tools/run_continuity_vectors.py \
+            --verifier "${GITHUB_WORKSPACE}/continuity_verifier.py" \
+            > /tmp/amc-consumer-conformance.json
+          python - <<'PY'
+          import json
+          report = json.load(open('/tmp/amc-consumer-conformance.json', encoding='utf-8'))
+          assert report['schema'] == 'amc.continuity-vector-report.v1'
+          assert report['cases'] == report['passed'] == 12
+          assert report['failed'] == 0 and report['all_passed'] is True
+          assert report['physical_execution_verified'] is False
+          assert report['third_party_adoption_verified'] is False
+          print('Consumer verifier: 12/12. No physical-effect or external adoption claim.')
           PY

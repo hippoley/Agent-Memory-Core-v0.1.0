@@ -30,6 +30,13 @@ def test_first_contact_precedes_full_stack_and_describes_boundaries():
     assert (ROOT / "tools/run_continuity_vectors.py").is_file()
     assert (ROOT / "tools/verify_continuity_receipt.py").is_file()
     assert (ROOT / "conformance/vectors/continuity-ledger-v1.json").is_file()
+    assert "examples/external-ci/README.md" in english
+    sample = (ROOT / "examples/external-ci/amc-continuity.yml").read_text(encoding="utf-8")
+    assert "repository: hippoley/Agent-Memory-Core-v0.1.0" in sample
+    assert "ref: 7ea81d242f471374e58b60eb34287696e2f95d55" in sample
+    assert "python -I -S tools/run_continuity_vectors.py" in sample
+    assert "physical_execution_verified" in sample
+    assert "third_party_adoption_verified" in sample
 
 
 def test_readme_offline_command_is_executable_without_amc_install():

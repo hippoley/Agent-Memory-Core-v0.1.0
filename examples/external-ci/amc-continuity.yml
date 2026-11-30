@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           test -f "${GITHUB_WORKSPACE}/continuity_verifier.py" || {
-            echo 'Missing continuity_verifier.py in consumer repo. Implement the AMC JSON stdin/file CLI contract; do not copy the reference verifier.' >&2
+            echo 'Missing continuity_verifier.py in consumer repo. Implement the AMC JSON file-path CLI contract; do not copy the reference verifier.' >&2
             exit 1
           }
       - name: Run frozen ledger decisions against upstream reference

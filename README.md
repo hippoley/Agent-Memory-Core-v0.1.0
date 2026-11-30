@@ -13,7 +13,7 @@
 [![CI](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/actions/workflows/test.yml/badge.svg)](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/actions/workflows/test.yml)
 [![Development status](https://img.shields.io/badge/status-active%20development-orange)](docs/USER-STORY-ACCEPTANCE.md)
 
-[Quickstart](#quickstart) · [Evidence & status](#evidence-levels-and-product-boundaries) · [External reproduction](#independent-reproduction--external-integration) · [SDK](#connect-an-agent-with-the-python-sdk) · [Observatory](#memory-observatory--see-memory-not-just-messages) · [中文](docs/START-HERE.zh-CN.md)
+[Start in two minutes](#start-here-verify-something-real-before-installing-the-stack) · [Full quickstart](#quickstart) · [Evidence & limits](#evidence-levels-and-product-boundaries) · [External reproduction](#independent-reproduction--external-integration) · [SDK](#connect-an-agent-with-the-python-sdk) · [中文](docs/START-HERE.zh-CN.md)
 
 </div>
 
@@ -47,6 +47,61 @@ AMC complements LangGraph, Temporal, Mem0, PostgreSQL/pgvector and object stores
 It is not a new LLM, workflow engine or universal truth oracle. What AMC must
 earn through tests—not marketing—is **verifiable continuation of work across
 agent, model and storage boundaries**.
+
+## Start here: verify something real before installing the stack
+
+There are **two independent entry paths**. Choose the one that matches what
+you want to verify; a green result from one path never proves the other.
+
+| Goal | Prerequisites | What a success proves | What it does **not** prove |
+|---|---|---|---|
+| **A · Run the continuity conformance suite** | Git + Python 3.10+; **no Docker, database, account, pip or cloud keys** | The published standalone verifier agrees with 12 frozen JSON ledger decisions | Authentication, source authority, physical effects, external adoption |
+| **B · Run AMC as a memory product** | Git + Docker Compose v2 + Python 3.10+ | Real localhost API, canonical revision/history and SDK/browser smoke checks | Agent-B physical execution, full multi-tenant security, measured LLM quality |
+
+### A · Two-minute offline conformance
+
+```sh
+git clone --branch main --single-branch https://github.com/hippoley/Agent-Memory-Core-v0.1.0.git
+cd Agent-Memory-Core-v0.1.0
+git rev-parse HEAD
+python -I -S tools/run_continuity_vectors.py
+```
+
+Expected JSON: `schema=amc.continuity-vector-report.v1`,
+`cases=12`, `passed=12`, `failed=0`, `all_passed=true`,
+`physical_execution_verified=false`, and
+`third_party_adoption_verified=false`.
+
+The source is [one pure-stdlib verifier](tools/verify_continuity_receipt.py),
+[12 frozen vectors](conformance/vectors/continuity-ledger-v1.json) and a
+[standalone runner](tools/run_continuity_vectors.py). You can supply an
+**independent implementation** with
+`python -I -S tools/run_continuity_vectors.py --verifier /path/to/candidate.py`
+(see [#70](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/issues/70)).
+Never treat passing self-supplied JSON as evidence of a real physical action.
+
+### B · Real localhost product
+
+```sh
+# Run once, from the cloned repository root above:
+python -m pip install -e '.[api,postgres]'
+python scripts/demo_local.py
+```
+
+This requires **Docker Compose v2** and runs the actual loopback-only
+PostgreSQL/API stack and SDK lifecycle before opening local browser pages.
+Look for `LOCAL_MEMORY_RUNTIME_ACCEPTED` and
+`AGENT_MEMORY_CORE_LOCAL_DEMO_READY`. This is **project-owned acceptance**,
+not a non-author install report. Continue with [Quickstart](#quickstart),
+[restart readback](#verify-installation-persistence-and-troubleshooting)
+and the [independent reproduction template](docs/EXTERNAL-REPRODUCTION-RECORD.md).
+
+**Status at a glance:** core memory APIs and offline conformance are in public
+`main`; source-authorized Provider execution remains an
+[unmerged experimental PR #64](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/pull/64),
+and AWS/Alibaba/Azure vector candidate adapters remain
+[unmerged Draft PR #71](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/pull/71).
+No live three-cloud acceptance or non-author adoption is claimed.
 
 ## Agent Work Continuity · experimental US-C01
 
@@ -107,7 +162,7 @@ For unproven observations, **UNKNOWN is a valid and necessary outcome**.
 
 ## Quickstart
 
-The supported public installation source is **`main`**, not an unmerged feature branch. Docker Compose and Python are required; no hosted AMC account is needed. The local demo is on published `main`. Automated CI cold-start checks exist, but unassisted external human acceptance [#57](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/issues/57) is still open. Record your exact `git rev-parse HEAD` when reproducing.
+The supported full-runtime installation source is **`main`**, not an unmerged feature branch. Docker Compose is required **for the product demo only**, not for the standalone conformance command above; no hosted AMC account is needed. The local demo is on published `main`. Automated CI cold-start checks exist, but unassisted external human acceptance [#57](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/issues/57) is still open. Record your exact `git rev-parse HEAD` when reproducing.
 
 **Prerequisites:** Git, Docker Compose v2, Python 3.10+.
 
@@ -502,25 +557,6 @@ pytest -q
 
 For integration tests, use a disposable PostgreSQL / pgvector / AGE environment and set `MEMORY_TEST_DSN` as described in the [acceptance guide](docs/USER-STORY-ACCEPTANCE.md).
 
-## Minimal offline conformance check (no runtime required)
-
-The [task/effect ledger probe](tools/verify_continuity_receipt.py) and
-[12 frozen vectors](conformance/vectors/continuity-ledger-v1.json) are now
-in public `main`. They are small enough for another runtime to implement:
-
-```sh
-git clone --branch main --single-branch https://github.com/hippoley/Agent-Memory-Core-v0.1.0.git
-cd Agent-Memory-Core-v0.1.0
-git rev-parse HEAD
-python -I -S tools/run_continuity_vectors.py
-```
-
-Expected: `cases=12`, `passed=12`, `failed=0`,
-`all_passed=true` (check the returned JSON). A PASS establishes
-**structural consistency of the supplied task/effect snapshot only**:
-no cryptographic source proof, principal authorization, physical execution,
-snapshot atomicity, or third-party adoption. This intentionally narrow
-contract is a practical [entry point for an independent implementation](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/issues/70).
 
 ## Independent reproduction & external integration
 
@@ -531,7 +567,7 @@ redacted evidence; never publish credentials or personal data. Use the
 [third-party reproduction record](docs/EXTERNAL-REPRODUCTION-RECORD.md) for a concise, auditable issue report.
 
 1. **Released product:** clone public `main`, run the [local guide](docs/LOCAL-DEMO.zh-CN.md), and independently verify create → revise → historical read → forget → restart. Record failures or a non-author acceptance result in [#57](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/issues/57).
-2. **Portable, offline task/effect consistency (published):** the [merged PR #69](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/pull/69) supplies a 12-vector stdlib-only verifier on **public `main`**. After cloning, run `python -I -S tools/run_continuity_vectors.py`—no AMC install, database, network or third-party packages required. Its PASS checks only consistency of *caller-supplied, untrusted JSON*, **not** authentication, source validity or evidence of physical execution. Share independent runs or compatible implementations via [#70](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/issues/70).
+2. **Independently implement the published continuity contract:** start with [the first-contact conformance guide](#start-here-verify-something-real-before-installing-the-stack), compare your own implementation to the 12 frozen cases, and publish a reproducible report in [#70](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/issues/70). No physical-effect or third-party-adoption claim follows from a self-run PASS.
 3. **Real effect safety:** submit a deterministic source-revocation-before-intent test to [#67](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/issues/67), or review the independent task terminal-state acceptance contract in [#68](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/issues/68).
 4. **Multi-cloud correctness (experimental):** review [#71](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/pull/71); SDK simulations and local PostgreSQL tests must not be presented as real AWS/Alibaba/Azure cloud acceptance.
 

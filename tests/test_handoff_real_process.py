@@ -181,10 +181,60 @@ def test_real_api_provider_and_agent_process_restart(tmp_path, kill_after_provid
         # Signed source verification is advisory, not a Provider capability.
         # A dedicated Worker must still claim a fenced lease and
         # atomically register the real checkpoint + effect intent.
-        worker = subprocess.run(
-            verified_worker_args,
-            cwd=ROOT, env=env, capture_output=True, text=True, timeout=35,
-        )
+        if not kill_after_provider_commit:
+            # Deterministic #67 negative barrier: the source check has
+            # returned VERIFIED while its outer effect-intent transaction
+            # retains the registry row's FOR SHARE lock. Competing revocation
+            # MUST time out, not slip between source check and intent commit.
+            source_gate_path = str(tmp_path / "source-admission")
+            gated_env = {**env, "AMC_TEST_SOURCE_ADMISSION_GATE": source_gate_path}
+            waiting_worker = subprocess.Popen(
+                verified_worker_args, cwd=ROOT, env=gated_env,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                deadline = time.monotonic() + 12
+                while not Path(source_gate_path).exists():
+                    assert waiting_worker.poll() is None, "worker exited before source gate"
+                    assert time.monotonic() < deadline, "worker did not reach source gate"
+                    time.sleep(0.02)
+                # Query independent connection while the worker is blocked:
+                # an accepted source check must NOT yet have committed an
+                # effect intent/outbox nor performed a Provider POST.
+                competing = PostgresMemory(env["MEMORY_TEST_DSN"])
+                try:
+                    with competing.conn.transaction():
+                        n = competing.conn.execute(
+                            """SELECT COUNT(*) FROM memory_task_effects
+                               WHERE task_id=%s::uuid""", (manifest["task_id"],)
+                        ).fetchone()[0]
+                        assert n == 0
+                    with pytest.raises(Exception) as revoked:
+                        with competing.conn.transaction():
+                            competing.conn.execute("SET LOCAL lock_timeout = '300ms'")
+                            competing.conn.execute(
+                                """UPDATE memory_knowledge_source_revisions
+                                   SET source_id='supplier-contract:v4'
+                                   WHERE tenant_id=%s AND subject_id=%s
+                                     AND predicate='payment_period'""",
+                                (tenant, subject))
+                    assert "lock timeout" in str(revoked.value).lower()
+                finally:
+                    competing.close()
+                with sqlite3.connect(db_path) as conn:
+                    assert conn.execute(
+                        "SELECT COUNT(*) FROM effect_events").fetchone()[0] == 0
+            finally:
+                Path(source_gate_path + ".release").touch()
+            stdout, stderr = waiting_worker.communicate(timeout=35)
+            worker = type("WorkerResult", (), {
+                "returncode": waiting_worker.returncode, "stdout": stdout,
+                "stderr": stderr,
+            })()
+        else:
+            worker = subprocess.run(
+                verified_worker_args,
+                cwd=ROOT, env=env, capture_output=True, text=True, timeout=35,
+            )
         assert worker.returncode == 0, worker.stderr
         worker_result = json.loads(worker.stdout)
         assert worker_result["checkpoint_version"] == 1

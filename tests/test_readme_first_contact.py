@@ -69,10 +69,10 @@ def test_external_conformance_harness_rejects_always_pass_candidate(tmp_path):
     """A downstream CI must fail if a consumer implementation cheats with PASS."""
     candidate = tmp_path / "continuity_verifier.py"
     candidate.write_text(
-        "import json\\n"
+        "import json\n"
         "print(json.dumps({'decision': 'PASS', 'reasons': ['LEDGER_CONSISTENT_ONLY'], "
         "'physical_effect_verified': False, 'actor_authorization_verified': False, "
-        "'snapshot_authenticity_verified': False}))\\n",
+        "'snapshot_authenticity_verified': False}))\n",
         encoding="utf-8",
     )
     completed = subprocess.run(
@@ -84,4 +84,5 @@ def test_external_conformance_harness_rejects_always_pass_candidate(tmp_path):
     report = json.loads(completed.stdout)
     assert report["all_passed"] is False
     assert report["failed"] > 0
+    assert report["passed"] > 0  # stub executed; it did not merely crash
     assert report["third_party_adoption_verified"] is False

@@ -16,7 +16,9 @@ import os
 @contextmanager
 def provider_fence(event, headers):
     if os.environ.get("PROVIDER_REQUIRE_AMC_FENCE") != "1":
-        yield True
+        # A strict source policy must NEVER silently degrade to bearer-only
+        # mode when the database fencing gate is disabled or misconfigured.
+        yield os.environ.get("PROVIDER_REQUIRE_SIGNED_SOURCE") != "1"
         return
     from agent_memory_core.postgres import PostgresMemory
     from agent_memory_core.worker_leases import DurableTaskLeaseStore, LeaseConflict

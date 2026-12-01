@@ -20,6 +20,15 @@ def provider_fence(event, headers):
         # mode when the database fencing gate is disabled or misconfigured.
         yield os.environ.get("PROVIDER_REQUIRE_SIGNED_SOURCE") != "1"
         return
+    # A configuration error must deny admission, not explode into an
+    # unclassified 500 or accidentally skip the authorization boundary.
+    # Validate before importing the DB adapter or opening a connection.
+    if (not isinstance(event, dict)
+            or not isinstance(event.get("effect_key"), str)
+            or not event["effect_key"]
+            or not os.environ.get("MEMORY_TEST_DSN", "").strip()):
+        yield False
+        return
     from agent_memory_core.postgres import PostgresMemory
     from agent_memory_core.worker_leases import DurableTaskLeaseStore, LeaseConflict
 

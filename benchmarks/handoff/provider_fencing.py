@@ -15,10 +15,19 @@ import os
 
 @contextmanager
 def provider_fence(event, headers):
-    if os.environ.get("PROVIDER_REQUIRE_AMC_FENCE") != "1":
+    # Treat typoed security flags as DENY, not as opt-out. In particular,
+    # FENCE=true and SIGNED_SOURCE=true must not silently select the
+    # legacy bearer-only fixture mode. Accepted values are exactly 0/1;
+    # absent flags retain the existing opt-in default for test fixtures.
+    fence_flag = os.environ.get("PROVIDER_REQUIRE_AMC_FENCE", "0")
+    source_flag = os.environ.get("PROVIDER_REQUIRE_SIGNED_SOURCE", "0")
+    if fence_flag not in ("0", "1") or source_flag not in ("0", "1"):
+        yield False
+        return
+    if fence_flag != "1":
         # A strict source policy must NEVER silently degrade to bearer-only
         # mode when the database fencing gate is disabled or misconfigured.
-        yield os.environ.get("PROVIDER_REQUIRE_SIGNED_SOURCE") != "1"
+        yield source_flag != "1"
         return
     # A configuration error must deny admission, not explode into an
     # unclassified 500 or accidentally skip the authorization boundary.
@@ -26,9 +35,23 @@ def provider_fence(event, headers):
     if (not isinstance(event, dict)
             or not isinstance(event.get("effect_key"), str)
             or not event["effect_key"]
+            or not isinstance(event.get("request_id"), str)
+            or not event["request_id"]
+            or not isinstance(event.get("payload"), dict)
+            or not isinstance(headers, dict)
             or not os.environ.get("MEMORY_TEST_DSN", "").strip()):
         yield False
         return
+    # Validate the exact JSON bytes that will be fingerprinted BEFORE
+    # contacting the database. json.dumps otherwise emits nonstandard NaN
+    # and Infinity by default, which must never authorize an effect.
+    try:
+        canonical = json.dumps(event, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError, OverflowError, RecursionError):
+        yield False
+        return
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     from agent_memory_core.postgres import PostgresMemory
     from agent_memory_core.worker_leases import DurableTaskLeaseStore, LeaseConflict
 
@@ -54,9 +77,6 @@ def provider_fence(event, headers):
             except LeaseConflict:
                 yield False
                 return
-            canonical = json.dumps(event, sort_keys=True, separators=(",", ":"),
-                                   ensure_ascii=False)
-            digest = hashlib.sha256(canonical.encode()).hexdigest()
             row = db.conn.execute(
                 """SELECT e.request_sha256,e.request,e.status,
                           e.execution_worker_id,e.execution_lease_epoch
@@ -97,7 +117,7 @@ def provider_fence(event, headers):
             # registered source binding. A generic fenced effect remains
             # valid under the default (non-strict) fixture policy; it cannot
             # enter the verified Provider simply by retaining an old token.
-            if os.environ.get("PROVIDER_REQUIRE_SIGNED_SOURCE") == "1" and source is None:
+            if source_flag == "1" and source is None:
                 yield False
                 return
             if source is not None:

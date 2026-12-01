@@ -35,3 +35,44 @@ def test_fenced_provider_rejects_malformed_event_before_database(monkeypatch):
                       {"effect_key": []}, {"effect_key": ""}):
         with provider_fence(malformed, {}) as allowed:
             assert allowed is False
+
+
+def test_invalid_security_flag_spelling_never_degrades_to_legacy(monkeypatch):
+    # Previously both flags as "true" entered the bearer-only allow path.
+    monkeypatch.delenv("MEMORY_TEST_DSN", raising=False)
+    for fence, source in (
+        ("true", "true"), ("TRUE", "0"), ("yes", "0"),
+        ("0", "true"), ("1", "true"), ("", "0"), ("0", " "),
+    ):
+        monkeypatch.setenv("PROVIDER_REQUIRE_AMC_FENCE", fence)
+        monkeypatch.setenv("PROVIDER_REQUIRE_SIGNED_SOURCE", source)
+        with provider_fence({"effect_key": "x"}, {}) as allowed:
+            assert allowed is False, (fence, source)
+
+
+def test_explicit_legacy_opt_out_uses_only_zero_or_absent_flags(monkeypatch):
+    monkeypatch.setenv("PROVIDER_REQUIRE_AMC_FENCE", "0")
+    monkeypatch.setenv("PROVIDER_REQUIRE_SIGNED_SOURCE", "0")
+    with provider_fence({"effect_key": "x"}, {}) as allowed:
+        assert allowed is True
+
+
+def test_fenced_provider_rejects_nonjson_events_and_bad_headers_pre_db(monkeypatch):
+    monkeypatch.setenv("PROVIDER_REQUIRE_AMC_FENCE", "1")
+    monkeypatch.setenv("PROVIDER_REQUIRE_SIGNED_SOURCE", "1")
+    monkeypatch.setenv("MEMORY_TEST_DSN", "postgresql://must-not-be-opened")
+    base = {"effect_key": "x", "request_id": "run:effect", "payload": {"subject": "s"}}
+    for bad in (
+        {**base, "payload": None},
+        {**base, "payload": ["not", "a", "dict"]},
+        {**base, "request_id": None},
+        {**base, "request_id": ""},
+        {**base, "payload": {"value": float("nan")}},
+        {**base, "payload": {"value": float("inf")}},
+        {**base, "payload": {"value": object()}},
+    ):
+        with provider_fence(bad, {}) as allowed:
+            assert allowed is False
+    for bad_headers in (None, [], "header"):
+        with provider_fence(base, bad_headers) as allowed:
+            assert allowed is False

@@ -76,3 +76,30 @@ def test_fenced_provider_rejects_nonjson_events_and_bad_headers_pre_db(monkeypat
     for bad_headers in (None, [], "header"):
         with provider_fence(base, bad_headers) as allowed:
             assert allowed is False
+
+
+def test_real_httpmessage_headers_reach_fenced_database_boundary(monkeypatch):
+    # BaseHTTPRequestHandler.headers is email.message.Message, not a dict.
+    # Previously a dict-only guard caused both real integration arms to 403.
+    from email.message import Message
+    import pytest
+    from agent_memory_core import postgres
+
+    monkeypatch.setenv("PROVIDER_REQUIRE_AMC_FENCE", "1")
+    monkeypatch.setenv("PROVIDER_REQUIRE_SIGNED_SOURCE", "1")
+    monkeypatch.setenv("MEMORY_TEST_DSN", "postgresql://sentinel-no-network")
+    headers = Message()
+    headers["X-AMC-Tenant"] = "tenant-test"
+    headers["X-AMC-Task"] = "11111111-1111-4111-8111-111111111111"
+    headers["X-AMC-Worker"] = "worker-test"
+    headers["X-AMC-Epoch"] = "1"
+
+    def sentinel_db(_dsn):
+        raise RuntimeError("FENCED_DB_BOUNDARY_REACHED")
+
+    monkeypatch.setattr(postgres, "PostgresMemory", sentinel_db)
+    request = {"effect_key": "test", "request_id": "test-request",
+               "payload": {"subject": "test"}}
+    with pytest.raises(RuntimeError, match="FENCED_DB_BOUNDARY_REACHED"):
+        with provider_fence(request, headers):
+            pass

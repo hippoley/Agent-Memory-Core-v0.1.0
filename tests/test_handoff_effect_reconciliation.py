@@ -81,3 +81,35 @@ def test_read_only_effect_lookup_is_tenant_scoped():
     )
     assert record["request_sha256"] == DIGEST
     assert check(record).classification == "MATCHED_RECEIPT_AMC_UNRESOLVED"
+
+
+def test_malformed_receipts_fail_closed_without_throwing():
+    # Unknown provider data cannot promote the trust level or crash the gate.
+    for bad in (float("nan"), float("inf"), object(), {"nested": object()},
+                {"payload": [float("-inf")]}, ["not-a-receipt"], "committed"):
+        r = check(receipt=bad)
+        assert r.classification == "PROVIDER_RECEIPT_CONFLICT"
+        assert not r.matches_recorded_intent
+        assert not r.safe_for_automatic_completion
+
+
+def test_invalid_expectations_and_corrupt_amc_record_fail_closed():
+    for bad in ({"x": float("nan")}, {"x": object()}, {"x": float("inf")}):
+        r = module.assess_effect(
+            recorded=RECORD, request_id=REQUEST["request_id"],
+            effect_key=REQUEST["effect_key"], expected_payload=bad,
+            receipt=RECEIPT)
+        assert r.classification == "INVALID_EXPECTATION"
+        assert not r.safe_for_automatic_completion
+
+    for bad in (["not", "a", "dict"], "record", 42):
+        r = check(record=bad)
+        assert r.classification == "AMC_REQUEST_CONFLICT"
+        assert not r.safe_for_automatic_completion
+
+    for bad in (42, None, "", []):
+        r = module.assess_effect(
+            recorded=RECORD, request_id=bad,
+            effect_key=REQUEST["effect_key"],
+            expected_payload=REQUEST["payload"], receipt=RECEIPT)
+        assert r.classification == "INVALID_EXPECTATION"

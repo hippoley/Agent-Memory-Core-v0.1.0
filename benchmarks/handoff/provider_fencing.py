@@ -38,7 +38,7 @@ def provider_fence(event, headers):
             or not isinstance(event.get("request_id"), str)
             or not event["request_id"]
             or not isinstance(event.get("payload"), dict)
-            or not isinstance(headers, dict)
+            or not callable(getattr(headers, "get", None))
             or not os.environ.get("MEMORY_TEST_DSN", "").strip()):
         yield False
         return

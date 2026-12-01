@@ -32,21 +32,42 @@ def assess_effect(*, recorded: dict | None, request_id: str,
     def outcome(category, matches=False, reason=""):
         return EffectAssessment(category, matches, False, reason)
 
-    if not request_id or not effect_key or not isinstance(expected_payload, dict):
-        return outcome("INVALID_EXPECTATION", reason="Missing expected effect identity")
+    if (not isinstance(request_id, str) or not request_id
+            or not isinstance(effect_key, str) or not effect_key
+            or not isinstance(expected_payload, dict)):
+        return outcome("INVALID_EXPECTATION", reason="Missing or invalid expected effect identity")
+    # An untrusted/unbounded Provider payload must fail closed rather than
+    # raising from json.dumps or silently normalizing non-JSON values.
+    try:
+        request = {"effect_key": effect_key, "request_id": request_id,
+                   "payload": expected_payload}
+        serialized_request = canonical(request)
+    except (TypeError, ValueError, OverflowError, RecursionError):
+        return outcome("INVALID_EXPECTATION", reason="Expected action is not strict JSON")
+    if recorded is not None and not isinstance(recorded, dict):
+        return outcome("AMC_REQUEST_CONFLICT", reason="Malformed recorded intent")
     if recorded is None:
         return outcome("AMC_INTENT_MISSING", reason="No tenant-scoped AMC effect intent")
     if recorded.get("effect_key") != effect_key:
         return outcome("AMC_EFFECT_KEY_CONFLICT", reason="AMC effect key differs")
-    request = {"effect_key": effect_key, "request_id": request_id,
-               "payload": expected_payload}
-    expected_digest = hashlib.sha256(canonical(request).encode("utf-8")).hexdigest()
+    expected_digest = hashlib.sha256(serialized_request.encode("utf-8")).hexdigest()
     if (recorded.get("request_sha256") != expected_digest
             or recorded.get("request") != request):
         return outcome("AMC_REQUEST_CONFLICT",
                        reason="AMC effect request/hash differs from expected action")
     if provider_lookup_error:
         return outcome("PROVIDER_LOOKUP_UNKNOWN", reason="Provider lookup unavailable")
+    # A receipt can be schema-shaped yet carry NaN, Infinity, or arbitrary
+    # Python objects. These must not become a successful cross-ledger match.
+    if receipt is not None:
+        try:
+            receipt_json = canonical(receipt)
+        except (TypeError, ValueError, OverflowError, RecursionError):
+            return outcome("PROVIDER_RECEIPT_CONFLICT",
+                           reason="Provider receipt is not strict JSON")
+        if not isinstance(receipt, dict) or not receipt_json:
+            return outcome("PROVIDER_RECEIPT_CONFLICT",
+                           reason="Provider receipt is malformed")
     if receipt is None:
         return outcome("PROVIDER_RECEIPT_ABSENT",
                        reason="No committed receipt; remote in-flight effects remain possible")

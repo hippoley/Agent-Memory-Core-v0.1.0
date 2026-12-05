@@ -58,6 +58,17 @@ class VectorCandidate:
     key: str
 
 
+@dataclass(frozen=True)
+class VectorQueryReport:
+    """Per-call response admission counts, not ANN recall or completeness."""
+    candidates: tuple[VectorCandidate, ...]
+    received_count: int
+
+    @property
+    def rejected_count(self) -> int:
+        return self.received_count - len(self.candidates)
+
+
 def _vector(values: Sequence[float], dimension: int) -> list[float]:
     try:
         if len(values) != dimension:
@@ -159,6 +170,11 @@ class VectorBucketAdapter:
 
     def query(self, *, tenant_id: str, model_id: str,
               embedding: Sequence[float], top_k: int = 10) -> list[VectorCandidate]:
+        return list(self.query_detailed(tenant_id=tenant_id, model_id=model_id,
+                                        embedding=embedding, top_k=top_k).candidates)
+
+    def query_detailed(self, *, tenant_id: str, model_id: str,
+                       embedding: Sequence[float], top_k: int = 10) -> VectorQueryReport:
         _safe_identity(tenant_id, "tenant")
         _safe_identity(model_id, "model")
         if not 1 <= top_k <= 100:
@@ -201,7 +217,7 @@ class VectorBucketAdapter:
                 continue
             seen.add(memory_id)
             results.append(VectorCandidate(memory_id, float(distance) if distance is not None else None, key))
-        return results
+        return VectorQueryReport(tuple(results), len(response['vectors']))
 
     def delete(self, *, tenant_id: str, memory_id: str, model_id: str) -> None:
         self.client.delete_vectors(

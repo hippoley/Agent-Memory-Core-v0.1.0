@@ -171,3 +171,65 @@ def test_cloud_provider_selection_rejects_misconfiguration_before_network():
             search.search_detailed(tenant_id="tenant-a", query="",
                 embedding=[0.1]*384, model_id="model-v1", cloud_providers=bad)
     assert not aws.calls
+
+
+def test_real_adapter_admission_diagnostics_reach_hybrid():
+    from agent_memory_core.vector_bucket import VectorBucketAdapter, VectorBucketConfig
+    from agent_memory_core.azure_search import AzureSearchAdapter, AzureSearchConfig
+    class Client:
+        rows = []
+        def query_vectors(self, **kwargs):
+            return {"vectors": self.rows}
+        def search(self, **kwargs):
+            return iter(self.rows)
+    for provider in ("aws", "aliyun", "azure"):
+        client = Client()
+        if provider == "azure":
+            adapter = AzureSearchAdapter(AzureSearchConfig(
+                "https://amc-demo.search.windows.net", "memory-index", 384),
+                client=client, vector_query_factory=lambda **k: k)
+        else:
+            endpoint = ("https://bucket-123.cn-hangzhou.oss-vectors.aliyuncs.com"
+                        if provider == "aliyun" else None)
+            adapter = VectorBucketAdapter(VectorBucketConfig(
+                provider, "bucket", "idx", "cn-hangzhou" if endpoint else "us-east-1",
+                384, endpoint), client=client)
+        def row(mid):
+            key = VectorBucketAdapter.key_for("tenant-a", mid, "model-v1")
+            meta = dict(tenant_id="tenant-a", memory_id=mid, model_id="model-v1")
+            return dict(id=key, **meta) if provider == "azure" else dict(key=key, metadata=meta)
+        search = HybridMemorySearch(CanonicalStore(), vector_buckets={provider: adapter})
+        def run(rows):
+            client.rows = rows
+            return search.search_detailed(tenant_id="tenant-a", query="",
+                embedding=[0.1]*384, model_id="model-v1")
+        channel = "vector_" + provider
+        empty = run([])
+        assert empty.hits == () and channel not in empty.degraded_channels
+        rejected = run([None])
+        assert rejected.hits == ()
+        assert rejected.degraded_channels[channel] == "adapter rejected 1 candidates"
+        mixed = run([None, row("not-a-uuid"), row(VALID_ID)])
+        assert [h.memory_id for h in mixed.hits] == [VALID_ID]
+        assert mixed.degraded_channels[channel] == (
+            "adapter rejected 1 candidates; rejected 1 malformed candidate IDs")
+        clean = run([row(VALID_ID)])
+        assert channel not in clean.degraded_channels
+        assert rejected.degraded_channels[channel] == "adapter rejected 1 candidates"
+
+
+def test_azure_paging_failure_does_not_publish_partial_candidates():
+    from agent_memory_core.azure_search import AzureSearchAdapter, AzureSearchConfig
+    from agent_memory_core.vector_bucket import VectorBucketAdapter
+    class Client:
+        def search(self, **kwargs):
+            yield dict(id=VectorBucketAdapter.key_for("tenant-a", VALID_ID, "model-v1"),
+                       tenant_id="tenant-a", memory_id=VALID_ID, model_id="model-v1")
+            raise ConnectionError("private transport detail")
+    adapter = AzureSearchAdapter(AzureSearchConfig(
+        "https://amc-demo.search.windows.net", "memory-index", 384),
+        client=Client(), vector_query_factory=lambda **k: k)
+    report = HybridMemorySearch(CanonicalStore(), vector_buckets={"azure": adapter}).search_detailed(
+        tenant_id="tenant-a", query="", embedding=[0.1]*384, model_id="model-v1")
+    assert report.hits == ()
+    assert report.degraded_channels["vector_azure"] == "ConnectionError: remote vector query failed"

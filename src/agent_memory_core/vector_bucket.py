@@ -172,20 +172,32 @@ class VectorBucketAdapter:
         )
         results: list[VectorCandidate] = []
         seen: set[str] = set()
-        for row in response.get("vectors", []):
-            metadata = row.get("metadata") or {}
+        if not isinstance(response, dict) or not isinstance(response.get("vectors"), list):
+            raise ValueError("invalid vector query response")
+        for row in response["vectors"]:
+            if not isinstance(row, dict):
+                continue
+            metadata = row.get("metadata")
+            if not isinstance(metadata, dict):
+                continue
             memory_id = metadata.get("memory_id")
             key = row.get("key")
             if (metadata.get("tenant_id") != tenant_id
                     or metadata.get("model_id") != model_id
                     or not isinstance(memory_id, str)
+                    or not 1 <= len(memory_id) <= 256
                     or not isinstance(key, str)
-                    or key != self.key_for(tenant_id, memory_id, model_id)
                     or memory_id in seen):
                 continue  # Never accept a cross-tenant or mismatched provider response.
-            distance = row.get("distance")
-            if distance is not None and (not isinstance(distance, (int, float))
-                                         or not math.isfinite(distance)):
+            try:
+                if key != self.key_for(tenant_id, memory_id, model_id):
+                    continue
+                distance = row.get("distance")
+                if distance is not None and (isinstance(distance, bool)
+                        or not isinstance(distance, (int, float))
+                        or not math.isfinite(distance)):
+                    continue
+            except (ValueError, OverflowError):
                 continue
             seen.add(memory_id)
             results.append(VectorCandidate(memory_id, float(distance) if distance is not None else None, key))

@@ -12,7 +12,7 @@ import re
 from typing import Any, Callable, Sequence
 from urllib.parse import urlsplit
 
-from .vector_bucket import VectorBucketAdapter, VectorCandidate, _safe_identity, _vector
+from .vector_bucket import VectorBucketAdapter, VectorCandidate, _safe_identity, _vector, _float32_bytes
 
 
 _INDEX = re.compile(r"^[a-z0-9][a-z0-9-]{1,126}[a-z0-9]$")
@@ -130,14 +130,9 @@ class AzureSearchAdapter:
     def verify_readback(self, *, tenant_id: str, memory_id: str, model_id: str,
                         embedding: Sequence[float]) -> str:
         """Observe retrievable source vector, not ANN visibility or model identity."""
-        import struct
         from collections.abc import Mapping
 
-        def float32_bytes(values):
-            return b"".join(struct.pack("!f", x) for x in
-                            _vector(values, self.config.dimensions))
-
-        expected = float32_bytes(embedding)
+        expected = _float32_bytes(embedding, self.config.dimensions)
         key = VectorBucketAdapter.key_for(tenant_id, memory_id, model_id)
         identities = {"id": key, "tenant_id": tenant_id,
                       "memory_id": memory_id, "model_id": model_id}
@@ -156,7 +151,7 @@ class AzureSearchAdapter:
         if values is None:
             return "UNKNOWN"
         try:
-            actual = float32_bytes(values)
-        except (TypeError, ValueError, OverflowError, struct.error):
+            actual = _float32_bytes(values, self.config.dimensions)
+        except ValueError:
             return "FAIL"
         return "PASS" if actual == expected else "FAIL"

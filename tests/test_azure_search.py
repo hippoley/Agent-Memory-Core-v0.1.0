@@ -104,3 +104,50 @@ def test_document_receipt_identity(operation, scenario):
     else:
         with pytest.raises(RuntimeError):
             getattr(adapter, operation)(**kwargs)
+
+
+@pytest.mark.parametrize("scenario,expected", [
+    ("correct", "PASS"), ("missing_vector", "UNKNOWN"),
+    ("null_vector", "UNKNOWN"), ("missing_identity", "UNKNOWN"),
+    ("timeout", "UNKNOWN"), ("malformed", "UNKNOWN"),
+    ("wrong_key", "FAIL"), ("wrong_tenant", "FAIL"),
+    ("wrong_memory", "FAIL"), ("wrong_model", "FAIL"),
+    ("wrong_vector", "FAIL"), ("nan", "FAIL"), ("overflow", "FAIL"),
+    ("wrong_dimension", "FAIL"), ("bool_vector", "FAIL"),
+])
+def test_azure_readback_read_only(scenario, expected):
+    import struct
+    from collections import UserDict
+    key = VectorBucketAdapter.key_for("t", "m", "e")
+    rounded = struct.unpack("!f", struct.pack("!f", 0.1))[0]
+
+    class Reader:
+        def get_document(self, **kwargs):
+            assert kwargs == {"key": key, "selected_fields": [
+                "id", "tenant_id", "memory_id", "model_id", "embedding"]}
+            if scenario == "timeout":
+                raise TimeoutError()
+            if scenario == "malformed":
+                return []
+            row = UserDict(id=key, tenant_id="t", memory_id="m", model_id="e",
+                           embedding=[rounded] * 384)
+            if scenario == "missing_vector":
+                del row["embedding"]
+            if scenario == "null_vector":
+                row["embedding"] = None
+            if scenario == "missing_identity":
+                del row["model_id"]
+            for name, field in (("key", "id"), ("tenant", "tenant_id"),
+                                ("memory", "memory_id"), ("model", "model_id")):
+                if scenario == "wrong_" + name:
+                    row[field] = "other"
+            if scenario in ("wrong_vector", "nan", "overflow", "bool_vector"):
+                row["embedding"][0] = {"wrong_vector": 0.2, "nan": float("nan"),
+                                       "overflow": 1e100, "bool_vector": True}[scenario]
+            if scenario == "wrong_dimension":
+                row["embedding"].pop()
+            return row
+
+    assert make_adapter(Reader()).verify_readback(
+        tenant_id="t", memory_id="m", model_id="e", embedding=[0.1]*384
+    ) == expected

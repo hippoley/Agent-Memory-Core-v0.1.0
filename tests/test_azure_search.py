@@ -174,3 +174,46 @@ def test_invalid_binary32_never_reaches_provider(provider, operation, invalid):
         kwargs["memory_id"] = "m"
     with pytest.raises(ValueError):
         getattr(adapter, operation)(**kwargs)
+
+
+@pytest.mark.parametrize("field", ["id", "tenant_id", "memory_id", "model_id"])
+def test_vector_field_cannot_overwrite_identity(field):
+    with pytest.raises(ValueError, match="conflicts with identity"):
+        AzureSearchConfig("https://amc-demo.search.windows.net",
+                          "memory-index", 384, vector_field=field)
+
+
+def test_custom_vector_field_remains_supported():
+    fake = FakeAzure()
+    adapter = AzureSearchAdapter(AzureSearchConfig(
+        "https://amc-demo.search.windows.net", "memory-index", 2, "custom_vector"),
+        client=fake)
+    key = adapter.put(tenant_id="t", memory_id="m", model_id="e", embedding=[0.1, 0.2])
+    assert fake.uploads[0]["documents"] == [
+        {"id": key, "tenant_id": "t", "memory_id": "m", "model_id": "e",
+         "custom_vector": [0.1, 0.2]}]
+
+
+def test_azure_mixed_search_rows_preserve_valid_mapping_candidates():
+    from collections import UserDict
+    fake = FakeAzure()
+    def row(mid):
+        return UserDict(id=VectorBucketAdapter.key_for("t", mid, "e"),
+                        tenant_id="t", memory_id=mid, model_id="e")
+    fake.rows = iter([
+        row("first"), None, "bad", [],
+        {"id": "bad", "tenant_id": "t", "model_id": "e", "memory_id": ""},
+        {"id": "bad", "tenant_id": "t", "model_id": "e", "memory_id": "x"*257},
+        {"id": "bad", "tenant_id": "t", "model_id": "e", "memory_id": chr(0xD800)},
+        row("first"), row("last"),
+    ])
+    assert [hit.memory_id for hit in make_adapter(fake).query(
+        tenant_id="t", model_id="e", embedding=[0.1]*384)] == ["first", "last"]
+
+
+@pytest.mark.parametrize("rows", ["invalid", b"invalid", {"id": "bad"}])
+def test_azure_malformed_envelope_is_not_empty_success(rows):
+    fake = FakeAzure()
+    fake.rows = rows
+    with pytest.raises(ValueError, match="invalid Azure query response"):
+        make_adapter(fake).query(tenant_id="t", model_id="e", embedding=[0.1]*384)

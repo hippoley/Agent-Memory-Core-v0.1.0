@@ -64,10 +64,14 @@ class AzureSearchAdapter:
             endpoint=config.endpoint, index_name=config.index, credential=credential))
 
     @staticmethod
-    def _check_results(results: Any) -> None:
-        for result in results:
-            if not getattr(result, "succeeded", False):
-                raise RuntimeError("Azure AI Search document indexing failed")
+    def _check_results(results: Any, expected_key: str) -> None:
+        if not isinstance(results, list) or len(results) != 1:
+            raise RuntimeError("Azure AI Search indexing receipt unconfirmed")
+        result = results[0]
+        if getattr(result, "key", None) != expected_key:
+            raise RuntimeError("Azure AI Search indexing receipt unconfirmed")
+        if getattr(result, "succeeded", None) is not True:
+            raise RuntimeError("Azure AI Search document indexing failed")
 
     def put(self, *, tenant_id: str, memory_id: str, model_id: str,
             embedding: Sequence[float]) -> str:
@@ -77,7 +81,7 @@ class AzureSearchAdapter:
             "id": key, "tenant_id": tenant_id, "memory_id": memory_id,
             "model_id": model_id, self.config.vector_field: vector,
         }])
-        self._check_results(results)
+        self._check_results(results, key)
         return key
 
     def query(self, *, tenant_id: str, model_id: str,
@@ -120,4 +124,4 @@ class AzureSearchAdapter:
 
     def delete(self, *, tenant_id: str, memory_id: str, model_id: str) -> None:
         key = VectorBucketAdapter.key_for(tenant_id, memory_id, model_id)
-        self._check_results(self.client.delete_documents(documents=[{"id": key}]))
+        self._check_results(self.client.delete_documents(documents=[{"id": key}]), key)

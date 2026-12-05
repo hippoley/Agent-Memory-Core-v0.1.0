@@ -7,7 +7,7 @@ Index schema must be provisioned separately; never auto-create on query.
 from __future__ import annotations
 
 from dataclasses import dataclass
-import math
+from collections.abc import Mapping
 import re
 from typing import Any, Callable, Sequence
 from urllib.parse import urlsplit
@@ -35,6 +35,8 @@ class AzureSearchConfig:
             raise ValueError("expected Azure AI Search service HTTPS endpoint")
         if not _INDEX.fullmatch(self.index) or not _FIELD.fullmatch(self.vector_field):
             raise ValueError("invalid Azure AI Search index or vector field")
+        if self.vector_field in {"id", "tenant_id", "memory_id", "model_id"}:
+            raise ValueError("vector field conflicts with identity field")
         if not 1 <= self.dimensions <= 4096:
             raise ValueError("invalid vector dimensions")
 
@@ -108,13 +110,22 @@ class AzureSearchAdapter:
             select=["id", "tenant_id", "model_id", "memory_id"], top=top_k)
         candidates: list[VectorCandidate] = []
         seen: set[str] = set()
+        if isinstance(rows, (str, bytes, Mapping)):
+            raise ValueError("invalid Azure query response")
         for row in rows:
+            if not isinstance(row, Mapping):
+                continue
             memory_id = row.get("memory_id")
             key = row.get("id")
             if (row.get("tenant_id") != tenant_id or row.get("model_id") != model_id
                     or not isinstance(memory_id, str) or not isinstance(key, str)
-                    or memory_id in seen
-                    or key != VectorBucketAdapter.key_for(tenant_id, memory_id, model_id)):
+                    or not 1 <= len(memory_id) <= 256
+                    or memory_id in seen):
+                continue
+            try:
+                if key != VectorBucketAdapter.key_for(tenant_id, memory_id, model_id):
+                    continue
+            except ValueError:
                 continue
             # Azure's @search.score is a relevance score, not S3 cosine distance.
             # Intentionally discard rather than mislabel it as a distance.
@@ -130,8 +141,6 @@ class AzureSearchAdapter:
     def verify_readback(self, *, tenant_id: str, memory_id: str, model_id: str,
                         embedding: Sequence[float]) -> str:
         """Observe retrievable source vector, not ANN visibility or model identity."""
-        from collections.abc import Mapping
-
         expected = _float32_bytes(embedding, self.config.dimensions)
         key = VectorBucketAdapter.key_for(tenant_id, memory_id, model_id)
         identities = {"id": key, "tenant_id": tenant_id,

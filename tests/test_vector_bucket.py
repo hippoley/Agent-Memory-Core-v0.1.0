@@ -99,3 +99,40 @@ def test_provider_name_and_endpoint_compatibility():
                            384, "http://mybucket-123.cn-hangzhou.oss-vectors.aliyuncs.com")
     with pytest.raises(ValueError):
         VectorBucketConfig("aws", "mybucket", "index_name", "us-east-1", 384)
+
+
+@pytest.mark.parametrize("scenario,expected", [
+    ("correct", "PASS"), ("missing", "UNKNOWN"), ("timeout", "UNKNOWN"),
+    ("wrong_tenant", "FAIL"), ("wrong_model", "FAIL"), ("wrong_memory", "FAIL"),
+    ("wrong_key", "FAIL"), ("wrong_vector", "FAIL"), ("duplicate", "FAIL"),
+    ("malformed", "UNKNOWN"), ("nan", "FAIL"), ("overflow", "FAIL"),
+])
+def test_readback_is_read_only(scenario, expected):
+    import struct
+    class Reader:
+        def get_vectors(self, **kwargs):
+            assert kwargs == dict(vectorBucketName="bucket", indexName="idx",
+                                 keys=[key], returnData=True, returnMetadata=True)
+            if scenario == "timeout":
+                raise TimeoutError()
+            if scenario == "missing":
+                return {"vectors": []}
+            if scenario == "malformed":
+                return {}
+            row = {"key": key, "metadata": {"tenant_id": "t", "memory_id": "m",
+                   "model_id": "e"}, "data": {"float32": [rounded, rounded]}}
+            for name in ("tenant", "model", "memory"):
+                if scenario == "wrong_" + name:
+                    row["metadata"][name + "_id"] = "other"
+            if scenario == "wrong_key":
+                row["key"] = "other"
+            if scenario in ("wrong_vector", "nan", "overflow"):
+                row["data"]["float32"][0] = {"wrong_vector": 0.2,
+                    "nan": float("nan"), "overflow": 1e100}[scenario]
+            return {"vectors": [row, row] if scenario == "duplicate" else [row]}
+    rounded = struct.unpack("!f", struct.pack("!f", 0.1))[0]
+    key = VectorBucketAdapter.key_for("t", "m", "e")
+    adapter = VectorBucketAdapter(VectorBucketConfig("aws", "bucket", "idx",
+                                  "us-east-1", 2), client=Reader())
+    assert adapter.verify_readback(tenant_id="t", memory_id="m", model_id="e",
+                                   embedding=[0.1, 0.1]) == expected

@@ -179,3 +179,42 @@ class VectorBucketAdapter:
             vectorBucketName=self.config.bucket, indexName=self.config.index,
             keys=[self.key_for(tenant_id, memory_id, model_id)],
         )
+
+    def verify_readback(self, *, tenant_id: str, memory_id: str, model_id: str,
+                        embedding: Sequence[float]) -> str:
+        """Read-only point observation, not search visibility or model attestation."""
+        import struct
+
+        def float32_bytes(values):
+            return b"".join(struct.pack("!f", x) for x in
+                            _vector(values, self.config.dimensions))
+
+        expected = float32_bytes(embedding)
+        key = self.key_for(tenant_id, memory_id, model_id)
+        try:
+            response = self.client.get_vectors(
+                vectorBucketName=self.config.bucket, indexName=self.config.index,
+                keys=[key], returnData=True, returnMetadata=True,
+            )
+        except Exception:
+            return "UNKNOWN"
+        if not isinstance(response, dict) or not isinstance(response.get("vectors"), list):
+            return "UNKNOWN"
+        rows = response["vectors"]
+        if not rows:
+            return "UNKNOWN"
+        if len(rows) != 1 or not isinstance(rows[0], dict):
+            return "FAIL"
+        row = rows[0]
+        metadata = row.get("metadata")
+        if row.get("key") != key or not isinstance(metadata, dict):
+            return "FAIL"
+        if any(metadata.get(k) != v for k, v in (
+            ("tenant_id", tenant_id), ("memory_id", memory_id), ("model_id", model_id)
+        )):
+            return "FAIL"
+        try:
+            actual = float32_bytes(row["data"]["float32"])
+        except (KeyError, TypeError, ValueError, OverflowError, struct.error):
+            return "FAIL"
+        return "PASS" if actual == expected else "FAIL"

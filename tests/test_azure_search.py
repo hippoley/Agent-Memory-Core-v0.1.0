@@ -151,3 +151,26 @@ def test_azure_readback_read_only(scenario, expected):
     assert make_adapter(Reader()).verify_readback(
         tenant_id="t", memory_id="m", model_id="e", embedding=[0.1]*384
     ) == expected
+
+
+@pytest.mark.parametrize("provider", ["aws", "aliyun", "azure"])
+@pytest.mark.parametrize("operation", ["put", "query", "verify_readback"])
+@pytest.mark.parametrize("invalid", [1e100, 10**400, float("nan"), True])
+def test_invalid_binary32_never_reaches_provider(provider, operation, invalid):
+    from agent_memory_core.vector_bucket import VectorBucketConfig
+    class NoIO:
+        def __getattr__(self, name):
+            pytest.fail("unexpected provider access: " + name)
+    if provider == "azure":
+        adapter = make_adapter(NoIO())
+    else:
+        endpoint = ("https://bucket-123.cn-hangzhou.oss-vectors.aliyuncs.com"
+                    if provider == "aliyun" else None)
+        adapter = VectorBucketAdapter(VectorBucketConfig(
+            provider, "bucket", "idx", "cn-hangzhou" if endpoint else "us-east-1",
+            384, endpoint), client=NoIO())
+    kwargs = dict(tenant_id="t", model_id="e", embedding=[invalid]*384)
+    if operation != "query":
+        kwargs["memory_id"] = "m"
+    with pytest.raises(ValueError):
+        getattr(adapter, operation)(**kwargs)

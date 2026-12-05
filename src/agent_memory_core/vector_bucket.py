@@ -59,11 +59,19 @@ class VectorCandidate:
 
 
 def _vector(values: Sequence[float], dimension: int) -> list[float]:
-    if len(values) != dimension:
-        raise ValueError("vector dimension mismatch")
-    if any(isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) for x in values):
-        raise ValueError("vector must contain finite numeric values")
-    return [float(x) for x in values]
+    try:
+        if len(values) != dimension:
+            raise ValueError("vector dimension mismatch")
+        result = []
+        for x in values:
+            if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x):
+                raise ValueError("vector must contain finite numeric values")
+            value = float(x)
+            struct.pack("!f", value)  # Reject binary32 overflow before remote I/O.
+            result.append(value)
+        return result
+    except (TypeError, OverflowError, struct.error) as exc:
+        raise ValueError("invalid float32 vector") from exc
 
 
 def _float32_bytes(values: Sequence[float], dimension: int) -> bytes:

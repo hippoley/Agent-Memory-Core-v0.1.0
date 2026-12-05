@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import hashlib
 import math
 import re
+import struct
 from urllib.parse import urlsplit
 from typing import Any, Sequence
 
@@ -63,6 +64,14 @@ def _vector(values: Sequence[float], dimension: int) -> list[float]:
     if any(isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) for x in values):
         raise ValueError("vector must contain finite numeric values")
     return [float(x) for x in values]
+
+
+def _float32_bytes(values: Sequence[float], dimension: int) -> bytes:
+    """Validate and encode finite binary32 values without a third-party dependency."""
+    try:
+        return b"".join(struct.pack("!f", x) for x in _vector(values, dimension))
+    except (TypeError, OverflowError, struct.error) as exc:
+        raise ValueError("invalid float32 vector") from exc
 
 
 def _safe_identity(value: str, label: str) -> str:
@@ -183,13 +192,7 @@ class VectorBucketAdapter:
     def verify_readback(self, *, tenant_id: str, memory_id: str, model_id: str,
                         embedding: Sequence[float]) -> str:
         """Read-only point observation, not search visibility or model attestation."""
-        import struct
-
-        def float32_bytes(values):
-            return b"".join(struct.pack("!f", x) for x in
-                            _vector(values, self.config.dimensions))
-
-        expected = float32_bytes(embedding)
+        expected = _float32_bytes(embedding, self.config.dimensions)
         key = self.key_for(tenant_id, memory_id, model_id)
         try:
             response = self.client.get_vectors(
@@ -203,18 +206,27 @@ class VectorBucketAdapter:
         rows = response["vectors"]
         if not rows:
             return "UNKNOWN"
-        if len(rows) != 1 or not isinstance(rows[0], dict):
+        if len(rows) != 1:
             return "FAIL"
         row = rows[0]
+        if not isinstance(row, dict):
+            return "UNKNOWN"
+        if "key" in row and row["key"] != key:
+            return "FAIL"
         metadata = row.get("metadata")
-        if row.get("key") != key or not isinstance(metadata, dict):
+        identities = {"tenant_id": tenant_id, "memory_id": memory_id, "model_id": model_id}
+        if isinstance(metadata, dict) and any(
+            k in metadata and metadata[k] != v for k, v in identities.items()
+        ):
             return "FAIL"
-        if any(metadata.get(k) != v for k, v in (
-            ("tenant_id", tenant_id), ("memory_id", memory_id), ("model_id", model_id)
-        )):
-            return "FAIL"
+        if ("key" not in row or not isinstance(metadata, dict)
+                or any(k not in metadata for k in identities)):
+            return "UNKNOWN"
+        data = row.get("data")
+        if not isinstance(data, dict) or data.get("float32") is None:
+            return "UNKNOWN"
         try:
-            actual = float32_bytes(row["data"]["float32"])
-        except (KeyError, TypeError, ValueError, OverflowError, struct.error):
+            actual = _float32_bytes(data["float32"], self.config.dimensions)
+        except ValueError:
             return "FAIL"
         return "PASS" if actual == expected else "FAIL"

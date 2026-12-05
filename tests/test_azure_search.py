@@ -74,6 +74,33 @@ def test_bad_azure_endpoints_and_vectors_rejected():
 def test_failed_document_index_result_must_raise():
     class Failed(FakeAzure):
         def upload_documents(self, **kwargs):
-            return [Result(False)]
+            return [Result(False, kwargs['documents'][0]['id'])]
     with pytest.raises(RuntimeError, match="indexing failed"):
         make_adapter(Failed()).put(tenant_id="t", memory_id="m", model_id="e", embedding=[0.1]*384)
+
+
+@pytest.mark.parametrize("operation", ["put", "delete"])
+@pytest.mark.parametrize("scenario", ["correct", "empty", "wrong_key", "duplicate",
+                                      "missing_key", "failed", "truthy_string"])
+def test_document_receipt_identity(operation, scenario):
+    class ReceiptClient:
+        def receipt(self, **kwargs):
+            key = kwargs["documents"][0]["id"]
+            row = Result(key=key)
+            return {
+                "correct": [row], "empty": [], "wrong_key": [Result(key="other")],
+                "duplicate": [row, row], "missing_key": [Result()],
+                "failed": [Result(False, key)], "truthy_string": [Result("true", key)],
+            }[scenario]
+        upload_documents = receipt
+        delete_documents = receipt
+
+    adapter = make_adapter(ReceiptClient())
+    kwargs = dict(tenant_id="t", memory_id="m", model_id="e")
+    if operation == "put":
+        kwargs["embedding"] = [0.1] * 384
+    if scenario == "correct":
+        getattr(adapter, operation)(**kwargs)
+    else:
+        with pytest.raises(RuntimeError):
+            getattr(adapter, operation)(**kwargs)

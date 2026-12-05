@@ -233,3 +233,50 @@ def test_azure_paging_failure_does_not_publish_partial_candidates():
         tenant_id="tenant-a", query="", embedding=[0.1]*384, model_id="model-v1")
     assert report.hits == ()
     assert report.degraded_channels["vector_azure"] == "ConnectionError: remote vector query failed"
+
+
+def test_concurrent_adapter_admission_reports_are_request_local():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from agent_memory_core.vector_bucket import VectorBucketAdapter, VectorBucketConfig
+    from agent_memory_core.azure_search import AzureSearchAdapter, AzureSearchConfig
+
+    for provider in ("aws", "aliyun", "azure"):
+        barrier = Barrier(2, timeout=5)
+        key = VectorBucketAdapter.key_for("tenant-a", VALID_ID, "model-v1")
+        meta = dict(tenant_id="tenant-a", memory_id=VALID_ID, model_id="model-v1")
+        class Client:
+            def query_vectors(self, **kwargs):
+                barrier.wait()
+                return {"vectors": [dict(key=key, metadata=meta)]
+                        if kwargs["queryVector"]["float32"][0] == 0.25 else [None, None]}
+            def search(self, **kwargs):
+                barrier.wait()
+                if kwargs["vector_queries"][0]["vector"][0] == 0.25:
+                    yield dict(id=key, **meta)
+                else:
+                    yield None
+                    yield None
+        if provider == "azure":
+            adapter = AzureSearchAdapter(AzureSearchConfig(
+                "https://amc-demo.search.windows.net", "memory-index", 384),
+                client=Client(), vector_query_factory=lambda **k: k)
+        else:
+            endpoint = ("https://bucket-123.cn-hangzhou.oss-vectors.aliyuncs.com"
+                        if provider == "aliyun" else None)
+            adapter = VectorBucketAdapter(VectorBucketConfig(
+                provider, "bucket", "idx", "cn-hangzhou" if endpoint else "us-east-1",
+                384, endpoint), client=Client())
+        search = HybridMemorySearch(CanonicalStore(), vector_buckets={provider: adapter})
+        def run(value):
+            return search.search_detailed(tenant_id="tenant-a", query="",
+                embedding=[value]*384, model_id="model-v1")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            good = pool.submit(run, 0.25)
+            bad = pool.submit(run, 0.5)
+            good, bad = good.result(timeout=10), bad.result(timeout=10)
+        channel = "vector_" + provider
+        assert [h.memory_id for h in good.hits] == [VALID_ID]
+        assert channel not in good.degraded_channels
+        assert bad.hits == ()
+        assert bad.degraded_channels[channel] == "adapter rejected 2 candidates"

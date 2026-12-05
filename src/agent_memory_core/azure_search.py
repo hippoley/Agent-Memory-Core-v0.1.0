@@ -12,7 +12,7 @@ import re
 from typing import Any, Callable, Sequence
 from urllib.parse import urlsplit
 
-from .vector_bucket import VectorBucketAdapter, VectorCandidate, _safe_identity, _vector, _float32_bytes
+from .vector_bucket import VectorBucketAdapter, VectorCandidate, VectorQueryReport, _safe_identity, _vector, _float32_bytes
 
 
 _INDEX = re.compile(r"^[a-z0-9][a-z0-9-]{1,126}[a-z0-9]$")
@@ -88,6 +88,11 @@ class AzureSearchAdapter:
 
     def query(self, *, tenant_id: str, model_id: str,
               embedding: Sequence[float], top_k: int = 10) -> list[VectorCandidate]:
+        return list(self.query_detailed(tenant_id=tenant_id, model_id=model_id,
+                                        embedding=embedding, top_k=top_k).candidates)
+
+    def query_detailed(self, *, tenant_id: str, model_id: str,
+                       embedding: Sequence[float], top_k: int = 10) -> VectorQueryReport:
         _safe_identity(tenant_id, "tenant")
         _safe_identity(model_id, "model")
         if not 1 <= top_k <= 100:
@@ -112,7 +117,9 @@ class AzureSearchAdapter:
         seen: set[str] = set()
         if isinstance(rows, (str, bytes, Mapping)):
             raise ValueError("invalid Azure query response")
+        received = 0
         for row in rows:
+            received += 1
             if not isinstance(row, Mapping):
                 continue
             memory_id = row.get("memory_id")
@@ -131,7 +138,7 @@ class AzureSearchAdapter:
             # Intentionally discard rather than mislabel it as a distance.
             seen.add(memory_id)
             candidates.append(VectorCandidate(memory_id=memory_id, distance=None, key=key))
-        return candidates
+        return VectorQueryReport(tuple(candidates), received)
 
     def delete(self, *, tenant_id: str, memory_id: str, model_id: str) -> None:
         key = VectorBucketAdapter.key_for(tenant_id, memory_id, model_id)

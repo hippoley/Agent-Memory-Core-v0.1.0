@@ -125,3 +125,38 @@ class AzureSearchAdapter:
     def delete(self, *, tenant_id: str, memory_id: str, model_id: str) -> None:
         key = VectorBucketAdapter.key_for(tenant_id, memory_id, model_id)
         self._check_results(self.client.delete_documents(documents=[{"id": key}]), key)
+
+
+    def verify_readback(self, *, tenant_id: str, memory_id: str, model_id: str,
+                        embedding: Sequence[float]) -> str:
+        """Observe retrievable source vector, not ANN visibility or model identity."""
+        import struct
+        from collections.abc import Mapping
+
+        def float32_bytes(values):
+            return b"".join(struct.pack("!f", x) for x in
+                            _vector(values, self.config.dimensions))
+
+        expected = float32_bytes(embedding)
+        key = VectorBucketAdapter.key_for(tenant_id, memory_id, model_id)
+        identities = {"id": key, "tenant_id": tenant_id,
+                      "memory_id": memory_id, "model_id": model_id}
+        try:
+            row = self.client.get_document(
+                key=key, selected_fields=[*identities, self.config.vector_field])
+        except Exception:
+            return "UNKNOWN"
+        if not isinstance(row, Mapping):
+            return "UNKNOWN"
+        if any(k in row and row[k] != v for k, v in identities.items()):
+            return "FAIL"
+        if any(k not in row for k in identities):
+            return "UNKNOWN"
+        values = row.get(self.config.vector_field)
+        if values is None:
+            return "UNKNOWN"
+        try:
+            actual = float32_bytes(values)
+        except (TypeError, ValueError, OverflowError, struct.error):
+            return "FAIL"
+        return "PASS" if actual == expected else "FAIL"

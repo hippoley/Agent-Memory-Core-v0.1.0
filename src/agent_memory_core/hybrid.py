@@ -164,9 +164,16 @@ class HybridMemorySearch:
                 adapter = self.vector_buckets[provider]
                 channel = f"vector_{provider}"
                 try:
-                    candidates = adapter.query(
-                        tenant_id=tenant_id, model_id=model_id,
-                        embedding=embedding, top_k=min(limit * 10, 100))
+                    kwargs = dict(tenant_id=tenant_id, model_id=model_id,
+                                  embedding=embedding, top_k=min(limit * 10, 100))
+                    detailed = getattr(adapter, "query_detailed", None)
+                    rejected = 0
+                    if callable(detailed):
+                        report = detailed(**kwargs)
+                        candidates = report.candidates
+                        rejected = report.rejected_count
+                    else:
+                        candidates = adapter.query(**kwargs)
                     malformed = 0
                     for rank, candidate in enumerate(candidates[:min(limit * 10, 100)], 1):
                         mid = getattr(candidate, "memory_id", None)
@@ -179,8 +186,12 @@ class HybridMemorySearch:
                             malformed += 1
                             continue
                         ranked.setdefault(mid, []).append((channel, rank))
+                    if rejected:
+                        degraded[channel] = f"adapter rejected {rejected} candidates"
                     if malformed:
-                        degraded[channel] = f"rejected {malformed} malformed candidate IDs"
+                        detail = f"rejected {malformed} malformed candidate IDs"
+                        degraded[channel] = (degraded[channel] + "; " + detail
+                                             if channel in degraded else detail)
                 except Exception as exc:
                     # Provider SDK failures can include endpoint, resource path,
                     # and transport details. Diagnostics must not echo secrets.

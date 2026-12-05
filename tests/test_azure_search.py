@@ -5,8 +5,9 @@ from agent_memory_core.vector_bucket import VectorBucketAdapter
 
 
 class Result:
-    def __init__(self, succeeded=True):
+    def __init__(self, succeeded=True, key=None):
         self.succeeded = succeeded
+        self.key = key
 
 
 class FakeAzure:
@@ -18,7 +19,7 @@ class FakeAzure:
 
     def upload_documents(self, **kwargs):
         self.uploads.append(kwargs)
-        return [Result()]
+        return [Result(key=kwargs['documents'][0]['id'])]
 
     def search(self, **kwargs):
         self.searches.append(kwargs)
@@ -26,7 +27,7 @@ class FakeAzure:
 
     def delete_documents(self, **kwargs):
         self.deletes.append(kwargs)
-        return [Result()]
+        return [Result(key=kwargs['documents'][0]['id'])]
 
 
 def make_adapter(fake):

@@ -136,3 +136,37 @@ def test_readback_is_read_only(scenario, expected):
                                   "us-east-1", 2), client=Reader())
     assert adapter.verify_readback(tenant_id="t", memory_id="m", model_id="e",
                                    embedding=[0.1, 0.1]) == expected
+
+
+@pytest.mark.parametrize("provider,endpoint", [
+    ("aws", None),
+    ("aliyun", "https://bucket-123.cn-hangzhou.oss-vectors.aliyuncs.com"),
+])
+def test_malformed_candidates_do_not_poison_valid_hits(provider, endpoint):
+    fake = FakeVectors()
+    adapter = VectorBucketAdapter(VectorBucketConfig(
+        provider, "bucket", "idx", "cn-hangzhou" if endpoint else "us-east-1",
+        2, endpoint), client=fake)
+    def row(mid, distance=0.1):
+        return {"key": adapter.key_for("t", mid, "e"),
+                "metadata": {"tenant_id": "t", "memory_id": mid, "model_id": "e"},
+                "distance": distance}
+    fake.reply = {"vectors": [
+        row("first"), None, {"metadata": []},
+        {"metadata": {"tenant_id": "t", "model_id": "e", "memory_id": ""}},
+        {"metadata": {"tenant_id": "t", "model_id": "e", "memory_id": "x"*257}},
+        row("bool", True), row("overflow", 10**400), row("nan", float("nan")),
+        row("first"), row("last"),
+    ]}
+    assert [hit.memory_id for hit in adapter.query(
+        tenant_id="t", model_id="e", embedding=[0.1, 0.1])] == ["first", "last"]
+
+
+@pytest.mark.parametrize("reply", [None, [], {}, {"vectors": None}, {"vectors": {}}])
+def test_malformed_query_envelope_is_not_empty_success(reply):
+    fake = FakeVectors()
+    fake.reply = reply
+    adapter = VectorBucketAdapter(VectorBucketConfig(
+        "aws", "bucket", "idx", "us-east-1", 2), client=fake)
+    with pytest.raises(ValueError, match="invalid vector query response"):
+        adapter.query(tenant_id="t", model_id="e", embedding=[0.1, 0.1])

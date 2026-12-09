@@ -27,8 +27,8 @@ Configuration (extractor / embedding)
     MEMORY_EMBEDDING_MODEL      model id (preset default otherwise)
     MEMORY_EMBEDDING_BASE_URL   full .../embeddings URL
     MEMORY_EMBEDDING_API_KEY    bearer token
-    MEMORY_EMBEDDING_DIMENSIONS requested dimensions (384 or 512; the store
-                                only has vector(384)/vector(512) tables)
+    MEMORY_EMBEDDING_DIMENSIONS requested dimensions (384, 512 or 1024; the store
+                                has separate vector(384)/vector(512)/vector(1024) tables)
     MEMORY_EMBEDDING_BATCH_SIZE default 32
     MEMORY_EMBEDDING_TIMEOUT    seconds, default 30
 
@@ -47,7 +47,7 @@ from __future__ import annotations
 import json
 import os
 
-SUPPORTED_DIMENSIONS = (384, 512)
+SUPPORTED_DIMENSIONS = (384, 512, 1024)
 
 PRESETS: dict[str, dict[str, tuple[str, str | None]]] = {
     "openai": {
@@ -179,7 +179,7 @@ def provider_settings(kind: str) -> dict | None:
             if dimensions not in SUPPORTED_DIMENSIONS:
                 raise RuntimeError(
                     f"Embedding dimensions must be one of {SUPPORTED_DIMENSIONS}; "
-                    "the store has vector(384) and vector(512) tables only.")
+                    "the store has vector(384), vector(512) and vector(1024) tables only.")
             settings["dimensions"] = dimensions
         settings["batch_size"] = int(read("BATCH_SIZE", "32"))
     return settings

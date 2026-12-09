@@ -172,7 +172,7 @@ def test_embedder_call_returns_model_id_and_vector(monkeypatch):
 def test_embedder_rejects_unsupported_dimensions_from_provider(monkeypatch):
     def serve(request, timeout):
         return FakeHTTP(json.dumps({"data": [
-            {"index": 0, "embedding": [0.01] * 1024}]}).encode())
+            {"index": 0, "embedding": [0.01] * 768}]}).encode())
     fake_opener(monkeypatch, serve)
     from agent_memory_core.openai_compat import OpenAICompatEmbedder
     embedder = OpenAICompatEmbedder(model="m", base_url="https://x.example/v1/embeddings")

@@ -674,6 +674,16 @@ STORIES: dict[tuple[str, str], Story] = {
 }
 
 
+STORIES[("POST", "/v1/rerank")] = Story(
+    persona="Search integrator",
+    goal="Rank supplied candidates by relevance",
+    value="Reuse local ranking without writing memory",
+    steps=("Submit query, documents and top_n.",
+           "Read result index and rank; invalid model output returns 503."),
+    example=CURL + " -d '{\"query\":\"temperature\",\"documents\":[\"temperature sensor\"],\"top_n\":1}' $API/v1/rerank",
+)
+
+
 def install(app) -> None:
     """Inject stories into the generated schema (and keep it cached)."""
     original = app.openapi

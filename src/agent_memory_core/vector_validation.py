@@ -3,8 +3,8 @@ from math import isfinite
 
 
 def vector_literal(values: list[float], dimension: int | None = None) -> str:
-    if len(values) not in (384, 512):
-        raise ValueError("Embedding profile must be 384 or 512 dimensions")
+    if len(values) not in (384, 512, 1024):
+        raise ValueError("Embedding profile must be 384, 512 or 1024 dimensions")
     if dimension is not None and len(values) != dimension:
         raise ValueError("Embedding dimension mismatch")
     numbers = [float(v) for v in values]

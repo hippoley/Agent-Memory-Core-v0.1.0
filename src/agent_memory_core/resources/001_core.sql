@@ -34,9 +34,17 @@ CREATE TABLE IF NOT EXISTS memory_events (
 CREATE TABLE IF NOT EXISTS memory_embedding_models (
   tenant_id text NOT NULL,
   model_id text NOT NULL,
-  dimensions integer NOT NULL CHECK (dimensions IN (384,512)),
+  dimensions integer NOT NULL CHECK (dimensions IN (384,512,1024)),
   PRIMARY KEY (tenant_id,model_id)
 );
+ALTER TABLE memory_embedding_models DROP CONSTRAINT IF EXISTS memory_embedding_models_dimensions_check;
+ALTER TABLE memory_embedding_models ADD CONSTRAINT memory_embedding_models_dimensions_check CHECK (dimensions IN (384,512,1024));
+CREATE TABLE IF NOT EXISTS memory_embeddings_1024 (
+ memory_id uuid NOT NULL REFERENCES memory_claims(id) ON DELETE CASCADE,
+ model_id text NOT NULL, embedding vector(1024) NOT NULL,
+ PRIMARY KEY(memory_id,model_id)
+);
+CREATE INDEX IF NOT EXISTS memory_embeddings_1024_hnsw ON memory_embeddings_1024 USING hnsw (embedding vector_cosine_ops);
 CREATE TABLE IF NOT EXISTS memory_embeddings_512 (
   memory_id uuid NOT NULL REFERENCES memory_claims(id) ON DELETE CASCADE,
   model_id text NOT NULL,

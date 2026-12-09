@@ -88,6 +88,18 @@ CREATE POLICY memory_authenticated_tenant_policy ON public.memory_embeddings_512
     WHERE c.id=memory_embeddings_512.memory_id
       AND c.tenant_id=public.memory_authenticated_tenant()));
 GRANT SELECT,INSERT,UPDATE,DELETE ON public.memory_embeddings_512 TO memory_tenant;
+ALTER TABLE public.memory_embeddings_1024 ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS memory_authenticated_tenant_policy ON public.memory_embeddings_1024;
+CREATE POLICY memory_authenticated_tenant_policy ON public.memory_embeddings_1024
+  USING (EXISTS (
+    SELECT 1 FROM public.memory_claims c
+    WHERE c.id=memory_embeddings_1024.memory_id
+      AND c.tenant_id=public.memory_authenticated_tenant()))
+  WITH CHECK (EXISTS (
+    SELECT 1 FROM public.memory_claims c
+    WHERE c.id=memory_embeddings_1024.memory_id
+      AND c.tenant_id=public.memory_authenticated_tenant()));
+GRANT SELECT,INSERT,UPDATE,DELETE ON public.memory_embeddings_1024 TO memory_tenant;
 
 ALTER TABLE public.memory_projection_deliveries ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS memory_authenticated_tenant_policy ON public.memory_projection_deliveries;

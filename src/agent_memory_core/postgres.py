@@ -583,6 +583,8 @@ class PostgresMemory:
             return "memory_embeddings"
         if dimension == 512:
             return "memory_embeddings_512"
+        if dimension == 1024:
+            return "memory_embeddings_1024"
         raise ValueError("Unsupported embedding dimension")
 
     def store_embedding(self, *, tenant_id: str, memory_id: str,

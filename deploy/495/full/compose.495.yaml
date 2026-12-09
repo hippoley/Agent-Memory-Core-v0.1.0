@@ -1,0 +1,17 @@
+x-ollama-env: &ollama_env
+  MEMORY_EXTRACTOR_PROVIDER: ollama-openai
+  MEMORY_EXTRACTOR_BASE_URL: http://host.docker.internal:11435/v1/chat/completions
+  MEMORY_EXTRACTOR_MODEL: qwen3.5:35b
+  MEMORY_EMBEDDING_PROVIDER: ollama
+  MEMORY_EMBEDDING_BASE_URL: http://host.docker.internal:11435/v1/embeddings
+  MEMORY_EMBEDDING_MODEL: qwen3-embedding:0.6b
+  MEMORY_EMBEDDING_DIMENSIONS: "512"
+  MEMORY_AUTO_EMBED: "1"
+
+services:
+  memory-api:
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    environment: *ollama_env
+  memory-worker:
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    environment: *ollama_env

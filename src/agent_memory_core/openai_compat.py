@@ -278,8 +278,8 @@ class OpenAICompatEmbedder:
             raise RuntimeError(
                 f"Embedding endpoint returned {dimension} dimensions, expected {self.dimensions}")
         # Only these widths have vector tables in the store schema.
-        if dimension not in (384, 512):
+        if dimension not in (384, 512, 1024):
             raise RuntimeError(
                 f"Embedding dimension {dimension} is unsupported; the store has "
-                "vector(384) and vector(512) tables. Request 384 or 512 dimensions.")
+                "vector(384), vector(512) and vector(1024) tables. Request 384, 512 or 1024 dimensions.")
         return [[float(x) for x in vector] for vector in vectors]

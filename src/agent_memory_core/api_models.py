@@ -78,6 +78,7 @@ class SearchHit(BaseModel):
 
 
 class SearchResponse(BaseModel):
+    reranked: bool = False
     contract_version: str
     items: list[SearchHit]
     channels_used: list[str]

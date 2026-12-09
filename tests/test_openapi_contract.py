@@ -6,6 +6,7 @@ pytest.importorskip("fastapi")
 from agent_memory_core.api import create_app
 
 EXPECTED={
+    "/v1/rerank":{"post"},
     "/v1/health":{"get"},
     "/v1/auth/oidc/login":{"get"},
     "/v1/auth/oidc/callback":{"get"},

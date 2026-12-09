@@ -148,8 +148,10 @@ class PostgresProjectionHandlers:
             table = "memory_embeddings"
         elif dimension == 512:
             table = "memory_embeddings_512"
+        elif dimension == 1024:
+            table = "memory_embeddings_1024"
         else:
-            raise ValueError("Embedding dimension must be 384 or 512")
+            raise ValueError("Embedding dimension must be 384, 512 or 1024")
         conn.execute(
             """INSERT INTO memory_embedding_models(tenant_id,model_id,dimensions)
                VALUES (%s,%s,%s) ON CONFLICT(tenant_id,model_id) DO NOTHING""",

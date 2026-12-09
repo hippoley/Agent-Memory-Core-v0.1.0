@@ -22,6 +22,21 @@ def _identity(claim: dict) -> dict:
     }
 
 
+def _is_retryable_dependency_error(exc: Exception) -> bool:
+    retryable: tuple[type[BaseException], ...] = (OSError, TimeoutError)
+    try:
+        from psycopg import OperationalError
+        retryable += (OperationalError,)
+    except ImportError:
+        pass
+    try:
+        from temporalio.service import RPCError
+        retryable += (RPCError,)
+    except ImportError:
+        pass
+    return isinstance(exc, retryable)
+
+
 async def _start_or_recover(client, claim: dict) -> str:
     from temporalio.common import WorkflowIDReusePolicy
     from temporalio.exceptions import WorkflowAlreadyStartedError
@@ -158,13 +173,7 @@ async def run_dispatcher(*, once: bool = False) -> None:
             await _run_dispatcher(once=once)
             return
         except Exception as exc:
-            # Optional drivers stay optional for offline tools and unit tests.
-            try:
-                from psycopg import OperationalError
-                database_outage = isinstance(exc, OperationalError)
-            except ImportError:
-                database_outage = False
-            if once or not (database_outage or isinstance(exc, OSError)):
+            if once or not _is_retryable_dependency_error(exc):
                 raise
             logging.getLogger(__name__).warning(
                 "Dispatcher dependency unavailable (%s); reconnecting in %.1fs",

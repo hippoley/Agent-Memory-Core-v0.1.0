@@ -1,4 +1,6 @@
 import asyncio
+import sys
+from types import ModuleType
 
 import pytest
 
@@ -32,3 +34,19 @@ def test_once_and_programming_errors_are_not_hidden(monkeypatch, once, error):
     monkeypatch.setattr(dispatcher, "_run_dispatcher", run)
     with pytest.raises(error):
         asyncio.run(dispatcher.run_dispatcher(once=once))
+
+
+def test_temporal_rpc_error_is_retryable_without_making_sdk_mandatory(monkeypatch):
+    temporalio = ModuleType("temporalio")
+    service = ModuleType("temporalio.service")
+
+    class RPCError(Exception):
+        pass
+
+    service.RPCError = RPCError
+    temporalio.service = service
+    monkeypatch.setitem(sys.modules, "temporalio", temporalio)
+    monkeypatch.setitem(sys.modules, "temporalio.service", service)
+    assert dispatcher._is_retryable_dependency_error(OSError("offline"))
+    assert dispatcher._is_retryable_dependency_error(RPCError("temporal offline"))
+    assert not dispatcher._is_retryable_dependency_error(ValueError("bug"))

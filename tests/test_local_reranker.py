@@ -28,3 +28,14 @@ def test_busy_request_does_not_enter_model_and_slot_recovers(monkeypatch):
             first.result()
     monkeypatch.setattr(reranker, "_rank", lambda *args: [0])
     assert reranker.rank("query", ["document"]) == [0]
+
+
+@pytest.mark.parametrize("query,documents", [
+    ("q" * 2001, ["doc"]),
+    ("query", ["x" * 24001]),
+    ("query", ["x"] * 31),
+])
+def test_oversized_inputs_are_rejected_before_inference(monkeypatch, query, documents):
+    monkeypatch.setattr(reranker, "_rank", lambda *args: pytest.fail("model called"))
+    with pytest.raises(ValueError):
+        reranker.rank(query, documents)

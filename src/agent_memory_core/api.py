@@ -18,7 +18,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .contracts import CONTRACT_VERSION, aware_iso, capabilities
 from .api_models import (HealthResponse, ReadinessResponse, CapabilitiesResponse, MemoryWriteResponse,
@@ -248,6 +248,13 @@ class RerankRequest(BaseModel):
     query: str = Field(min_length=1, max_length=2000)
     documents: list[str] = Field(min_length=1, max_length=30)
     top_n: int = Field(default=10, ge=1, le=30)
+
+    @model_validator(mode="after")
+    def enforce_rerank_budget(self):
+        # Align request validation with the deployed 24k-character model budget.
+        if sum(len(document) for document in self.documents) > 24_000:
+            raise ValueError("documents must contain at most 24000 characters in total")
+        return self
 
 
 class SearchRequest(BaseModel):

@@ -7,11 +7,22 @@ import threading
 
 # Shared by direct rerank and search; avoid concurrent local model loads.
 _SLOT = threading.BoundedSemaphore(1)
+MAX_QUERY_CHARS = 2_000
+MAX_DOCUMENTS = 30
+MAX_DOCUMENT_CHARS = 24_000
 
 
 def rank(query, documents):
     if not documents:
         return []
+    if len(query) > MAX_QUERY_CHARS:
+        raise ValueError("Reranker query exceeds the 2000-character budget")
+    if len(documents) > MAX_DOCUMENTS:
+        raise ValueError("Reranker accepts at most 30 documents")
+    if any(not isinstance(document, str) for document in documents):
+        raise ValueError("Reranker documents must be strings")
+    if sum(len(document) for document in documents) > MAX_DOCUMENT_CHARS:
+        raise ValueError("Reranker documents exceed the 24000-character budget")
     if not _SLOT.acquire(blocking=False):
         raise RuntimeError("Local reranker busy")
     try:

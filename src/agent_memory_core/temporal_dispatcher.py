@@ -10,6 +10,7 @@ import asyncio
 import os
 import socket
 import uuid
+import logging
 
 
 def _identity(claim: dict) -> dict:
@@ -63,7 +64,7 @@ async def _start_or_recover(client, claim: dict) -> str:
 
 
 
-async def run_dispatcher(*, once: bool = False) -> None:
+async def _run_dispatcher(*, once: bool = False) -> None:
     try:
         from temporalio.client import Client
     except ImportError as exc:
@@ -143,6 +144,34 @@ async def run_dispatcher(*, once: bool = False) -> None:
                 db.close()
         if once:
             return
+
+
+async def run_dispatcher(*, once: bool = False) -> None:
+    """Reconnect after dependency outages without a container restart loop.
+
+    A claim left behind after a lost acknowledgement is recovered by its lease
+    and deterministic workflow identity, never acknowledged speculatively.
+    """
+    delay = 1.0
+    while True:
+        try:
+            await _run_dispatcher(once=once)
+            return
+        except Exception as exc:
+            # Optional drivers stay optional for offline tools and unit tests.
+            try:
+                from psycopg import OperationalError
+                database_outage = isinstance(exc, OperationalError)
+            except ImportError:
+                database_outage = False
+            if once or not (database_outage or isinstance(exc, OSError)):
+                raise
+            logging.getLogger(__name__).warning(
+                "Dispatcher dependency unavailable (%s); reconnecting in %.1fs",
+                type(exc).__name__, delay,
+            )
+            await asyncio.sleep(delay)
+            delay = min(30.0, delay * 2)
 
 
 def main() -> None:

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>API 手册 · Agent Memory Core</title>
+<title>AMC Extended · API 文档 · 接口参考</title>
 <style>
   :root{
     --paper:#F3EEE4; --card:#FCFAF4; --ink:#14110C; --ink-2:#3B352C; --muted:#7C7466;
@@ -186,23 +186,24 @@
 <body>
 <div class="bar"><div class="bar-in"><div class="topbar">
     <div class="mark">M</div>
-    <div class="wordmark"><b>Memory Core</b><span>Agent Memory · API</span></div>
+    <div class="wordmark"><b>AMC EXTENDED</b><span>API DOCUMENTATION</span></div>
     <div class="spacer"></div>
     <div class="keyset">
       <label for="key">API KEY</label>
       <input id="key" type="password" placeholder="Bearer key" autocomplete="off" />
       <button id="keySave">保存</button>
     </div>
-    <a class="toplink" href="/docs/quickstart">快速上手</a>
-    <a class="toplink" href="/dashboard/">台账看板</a>
-    <a class="toplink" href="/openapi.json">openapi.json</a>
-    <a class="toplink" href="/docs/swagger">Swagger UI</a>
+    <a class="toplink" href="/docs/quickstart">快速开始</a>
+    <a class="toplink" href="/docs/manual">接口参考</a>
+    <a class="toplink" href="/docs">在线接口</a>
+    <a class="toplink" href="/openapi.json">OpenAPI JSON</a>
+    <a class="toplink" href="/dashboard/">记忆看板</a>
   </div></div></div>
 
 <div class="wrap">
   <header class="hero">
-    <p class="eyebrow">Reference · v<span id="ver">1.0.0</span></p>
-    <h1>接口手册 <em>·</em> 每个端点都讲清它的<em>用户故事</em></h1>
+    <p class="eyebrow">接口参考 · OpenAPI <span id="ver">3.1</span></p>
+    <h1>接口参考 <em>·</em> 每个端点都讲清它的<em>用户故事</em></h1>
     <p class="lede">这不是一份把路径和状态码堆在一起的清单。每个接口都回答三个问题：
       谁在什么处境下调用它、它替调用方解决了什么、失败了该怎么读。所有示例都可以直接在页内执行。</p>
     <div class="meta">
@@ -264,12 +265,12 @@ const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const md = (v) => esc(v).replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>").replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\n/g,"<br>");
 
-/* bearer key is kept in localStorage only; it is never rendered into the page */
-S.key = localStorage.getItem("amc.key") || "";
+/* Keep the bearer key in this browser tab session; never render it into the page. */
+S.key = sessionStorage.getItem("amc.key") || "";
 $("#key").value = S.key;
 $("#keySave").onclick = () => {
   S.key = $("#key").value.trim();
-  localStorage.setItem("amc.key", S.key);
+  sessionStorage.setItem("amc.key", S.key);
   $("#keySave").textContent = "已保存";
   setTimeout(() => $("#keySave").textContent = "保存", 1200);
 };

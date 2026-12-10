@@ -83,7 +83,7 @@ def test_manual_is_served_without_a_cdn():
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
     body = response.text
-    assert "接口手册" in body
+    assert "接口参考" in body
     assert "cdn.jsdelivr.net" not in body  # must work on an isolated network
     assert "/openapi.json" in body
 
@@ -113,11 +113,27 @@ def test_quickstart_is_served_without_a_cdn():
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
     body = response.text
-    assert "快速上手" in body
+    assert "快速开始" in body
     assert "三步用起来" in body          # the what-it-is / how-to-use sections
     assert "source_id" in body           # examples use verified, correct fields
     assert "cdn.jsdelivr.net" not in body  # must work on an isolated network
     assert "/dashboard/" in body and "/docs" in body
+
+
+def test_documentation_pages_share_one_navigation_and_current_contract():
+    client = TestClient(_app())
+    pages = {
+        "/docs": client.get("/docs").text,
+        "/docs/manual": client.get("/docs/manual").text,
+        "/docs/quickstart": client.get("/docs/quickstart").text,
+    }
+    for body in pages.values():
+        for href in ("/docs/quickstart", "/docs/manual", "/docs", "/openapi.json", "/dashboard/"):
+            assert href in body, href
+        assert "33 个 REST 接口" not in body
+        assert "219 项自动化测试" not in body
+    assert "sessionStorage.setItem(\"amc.key\"" in pages["/docs/manual"]
+    assert "localStorage.setItem(\"amc.key\"" not in pages["/docs/manual"]
 
 
 def test_manual_asset_is_packaged():

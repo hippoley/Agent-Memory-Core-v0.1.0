@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>快速上手 · Agent Memory Core</title>
+<title>AMC Extended · API 文档 · 快速开始</title>
 <style>
 :root{
   --rail:#0B1D18; --paper:#F3EEE4; --card:#FCFAF4;
@@ -85,18 +85,20 @@ h2 .en{font-size:12px;color:var(--ink2);font-weight:400;margin-left:10px;letter-
 <body>
 
 <div class="bar"><div class="in">
-  <span class="brand">AGENT MEMORY CORE</span>
+  <span class="brand">AMC EXTENDED · API 文档</span>
   <nav>
-    <a href="/dashboard/">看板</a>
-    <a href="/docs">Swagger</a>
-    <a href="/docs/manual">接口手册</a>
+    <a href="/docs/quickstart">快速开始</a>
+    <a href="/docs/manual">接口参考</a>
+    <a href="/docs">在线接口</a>
+    <a href="/openapi.json">OpenAPI JSON</a>
+    <a href="/dashboard/">记忆看板</a>
   </nav>
 </div></div>
 
 <div class="wrap">
 
 <h1>给 AI 助手一本靠得住的账</h1>
-<p class="sub">快速上手 · 五分钟看懂这是什么、怎么用</p>
+<p class="sub">快速开始 · 接入流程与迁移验收</p>
 
 <p class="lead">你的 AI 助手（聊天机器人、智能家居管家、客服 Agent）有两个先天毛病：
 <b>记不住</b>，和<b>记住了也改不对</b>。这个项目就是替它管记忆的后端服务——
@@ -117,13 +119,13 @@ h2 .en{font-size:12px;color:var(--ink2);font-weight:400;margin-left:10px;letter-
 
 <h2>已经完成、可以当场面演示的<span class="en">WHAT IS DONE</span></h2>
 <ul class="done">
-  <li><span class="tick">✓</span><div><b>33 个 REST 接口</b> <span>—— 写入、浏览、回忆、软遗忘、策略、检索、图谱、事件、webhook，全部带 User Story 和在线调试（/docs）。</span></div></li>
+  <li><span class="tick">✓</span><div><b>接口契约以 OpenAPI 为准</b> <span>—— 在线接口和完整参考页都读取服务端当前接口定义。</span></div></li>
   <li><span class="tick">✓</span><div><b>网页看板</b> <span>—— 路演级台账界面：记忆总览、时间旅行、详情溯源、软遗忘操作（/dashboard/）。</span></div></li>
   <li><span class="tick">✓</span><div><b>矛盾自动判定</b> <span>—— 新旧事实进来自动分五类：新建 / 重复 / 更替 / 矛盾 / 合并，不静默覆盖。</span></div></li>
   <li><span class="tick">✓</span><div><b>双时态回放</b> <span>—— 每笔账带 valid_at（事情发生时间）和 known_at（系统知道时间），可回放任意时点。</span></div></li>
   <li><span class="tick">✓</span><div><b>三路混合检索</b> <span>—— 关键词 + 语义向量 + 图谱邻域，单一通道故障自动降级。</span></div></li>
   <li><span class="tick">✓</span><div><b>实时事件流</b> <span>—— SSE 推流 + 签名 webhook + 死信重放，下游系统秒级感知记忆变化。</span></div></li>
-  <li><span class="tick">✓</span><div><b>219 项自动化测试</b> <span>—— 本地与 A100 真库集成全绿；演示数据已就绪。</span></div></li>
+  <li><span class="tick">✓</span><div><b>按能力发现接入</b> <span>—— 先调用 capabilities，再按实例实际启用的能力选择接口。</span></div></li>
 </ul>
 
 <h2>三步用起来<span class="en">HOW TO USE</span></h2>
@@ -175,12 +177,12 @@ h2 .en{font-size:12px;color:var(--ink2);font-weight:400;margin-left:10px;letter-
   <a href="/docs">
     <div class="lt">Swagger 在线调试</div>
     <div class="lu">/docs</div>
-    <p>标准 Swagger UI。右上角 Authorize 填 key 后，33 个接口全部可以在线 Try it out。</p>
+    <p>在线 OpenAPI 接口浏览器。Authorize 填入 API Key 后，可按路径和分组查找，并按需执行接口。</p>
   </a>
   <a href="/docs/manual">
-    <div class="lt">离线接口手册</div>
+    <div class="lt">接口参考</div>
     <div class="lu">/docs/manual</div>
-    <p>每个接口的 User Story：谁、在什么场景、为什么用它，附可复制的完整示例。无 CDN 依赖。</p>
+    <p>由当前 OpenAPI 契约生成每个接口的用途、调用步骤、参数和示例；无 CDN 依赖。</p>
   </a>
 </div>
 

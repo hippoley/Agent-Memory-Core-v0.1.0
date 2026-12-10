@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>AMC Extended API 文档</title>
+<title>AMC Extended · API 文档</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css" />
 <style>
 :root{--ink:#172334;--muted:#586779;--line:#dce4ed;--blue:#175cd3;--paper:#f5f7fa}
@@ -14,7 +14,7 @@ details{margin:10px 0 14px;border:1px solid var(--line);border-radius:10px;backg
 @media(max-width:700px){#intro{padding:18px 16px 4px}h1{font-size:24px}#api{padding:0 12px}.swagger-ui .opblock .opblock-summary-description{display:none}}
 </style></head><body>
 <header id="intro"><h1>AMC Extended API</h1><p class="sub">接口浏览与调用 · 服务地址：<span class="origin" id="origin"></span></p>
-<nav class="actions"><a class="pill primary" href="#api">搜索与浏览接口 ↓</a><a class="pill" href="/docs/quickstart">快速上手与迁移指南</a><a class="pill" href="/docs/manual">完整离线接口手册</a><a class="pill" href="/openapi.json">OpenAPI JSON</a></nav>
+<nav class="actions"><a class="pill" href="/docs/quickstart">快速开始</a><a class="pill" href="/docs/manual">接口参考</a><a class="pill primary" href="/docs">在线接口</a><a class="pill" href="/openapi.json">OpenAPI JSON</a><a class="pill" href="/dashboard/">记忆看板</a></nav>
 <details><summary>连接与认证</summary><div class="detail-body"><p>使用 Swagger 页面的 <b>Authorize</b> 按钮粘贴 API Key；密钥仅在本次页面会话中使用。</p><p>认证请求头：<code>Authorization: Bearer &lt;MEMORY_API_KEY&gt;</code>。先检查 <code>GET /v1/health</code>，再带密钥调用 <code>GET /v1/capabilities</code> 查看可用能力。</p><p>常见状态：<code>401/403</code> 认证或权限问题；<code>404</code> 资源不存在；<code>422</code> 请求格式错误；<code>503</code> 可选依赖未启用或暂不可用。</p></div></details>
 <details id="arch"><summary>部署架构图（可展开）</summary><div class="detail-body"><svg viewBox="0 0 1200 670" role="img" aria-label="AMC Extended 形式化组件与数据流架构图" style="width:100%;max-height:68vh;background:white;border:1px solid #ccd7e5;border-radius:12px">
 <defs><marker id="arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0 0 L10 4 L0 8" fill="#526981"/></marker><style>text{font-family:system-ui,sans-serif;fill:#203047;font-size:15px}.box{fill:#edf4fc;stroke:#7594b7;stroke-width:1.5}.edge{fill:none;stroke:#526981;stroke-width:2;marker-end:url(#arrow)}.label{font-size:12px;fill:#526981}</style></defs>

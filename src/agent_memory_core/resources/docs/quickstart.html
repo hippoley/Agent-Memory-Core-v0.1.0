@@ -192,5 +192,15 @@ h2 .en{font-size:12px;color:var(--ink2);font-weight:400;margin-left:10px;letter-
 </div>
 
 </div>
+<section style="max-width:880px;margin:32px auto;padding:24px;line-height:1.9"><h2>证据与知识迁移：可核验的完整链路</h2>
+<p>先保存证据，再写记忆，最后检索并核对来源。对象存储保存内容，数据库保存引用；写入成功不代表原始文件已经上传，也不代表所有派生索引已经完成。</p>
+<ol><li>PUT /v1/objects：请求体直接发送原始字节（不是 multipart），Content-Type 使用文件实际类型。上限 10 MiB；保存返回的 sha256。</li>
+<li>GET /v1/objects/{sha256}：下载并计算 SHA-256，确认与上传前一致。</li>
+<li>POST /v1/memories：填写 subject_id、predicate、value、source_id、带时区的 valid_from 和 object_sha256。保存返回 id；检查 embedded 字段。</li>
+<li>GET /v1/memories/{memory_id}/sources：核对来源；POST /v1/search 使用明确的原文关键词，先设置 rerank:false 检查召回，再开启重排核对顺序与耗时。</li></ol>
+<pre>{"subject_id":"manual:window-motor","predicate":"manual_chunk","value":{"text":"这里填写分块正文","chunk":0,"chunks":1},"source_id":"manual:window-motor:v1","valid_from":"2026-12-10T00:00:00+08:00","object_sha256":"替换为上传返回的64位SHA256"}</pre>
+<p>认证：Authorization: Bearer &lt;MEMORY_API_KEY&gt;。不要把密钥写进文档或 URL。Swagger 的 Authorize 仅用于本次页面会话，不持久保存密钥。</p>
+<p>迁移验收应分别统计原件、分块、来源、向量与检索结果。分块 JSON 快照可以保留知识内容，但不能冒充原始 PDF；缺失原件应登记待补。旧向量只有在模型和维度一致时才能复用，否则应保留源数据并重新生成向量。</p>
+<p>401：核对密钥；422：核对字段、时间格式和请求预算；503：检查依赖和模型状态，避免无上限立即重试。批量迁移建议单并发、保存逐条回执，失败后按稳定来源 ID 核对再重试，避免重复写入。</p></section>
 </body>
 </html>

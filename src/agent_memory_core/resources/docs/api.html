@@ -37,11 +37,13 @@ table{width:100%;border-collapse:collapse;background:white;font-size:14px}th,td{
 <article><b>5 · 模型与对象</b><p>对象卷保存证据；模型 Relay 提供嵌入和重排能力。</p></article>
 </div><p class="note">写入先落事实库；向量和图是可选派生通道。派生投影可能异步完成，不能仅凭 HTTP 写入成功就认定所有索引已经更新。</p></section>
 <section id="quickstart"><h2>第一次调用：按这个顺序走</h2>
-<div class="step"><h3>先准备 API Key（后续每个受保护调用都要带）</h3><p>在终端设置 AMC Extended 发给你的实际 Key。所有 curl 写请求都使用 <code>Authorization: Bearer $MEMORY_API_KEY</code>；不要把 Key 写进 URL、提交到 Git 或发到聊天中。Swagger 右上角点 <b>Authorize</b> 后只填 Key 本身，不要输入 <code>Bearer</code> 前缀。</p><pre># Linux / macOS
-export MEMORY_API_KEY='替换成 AMC Extended API Key'
+<div class="step"><h3>先准备 API Key（后续每个受保护调用都要带）</h3><p>先设置服务地址和由部署管理员签发的 API Key。下方请求示例使用 `$API` 和 `$MEMORY_API_KEY`，所有受保护请求都使用 <code>Authorization: Bearer $MEMORY_API_KEY</code>；不要把 Key 写进 URL、提交到 Git 或发到聊天中。Swagger 右上角点 <b>Authorize</b> 后只填 Key 本身，不要输入 <code>Bearer</code> 前缀。</p><pre># Linux / macOS
+export API='http://127.0.0.1:8871'
+export MEMORY_API_KEY='<由部署管理员签发的 API Key>'
 
 # Windows PowerShell
-$env:MEMORY_API_KEY = '替换成 AMC Extended API Key'</pre></div>
+$env:API = 'http://127.0.0.1:8871'
+$env:MEMORY_API_KEY = '<由部署管理员签发的 API Key>'</pre></div>
 <div class="step"><h3>① 确认服务与能力</h3><p><code>GET /v1/health</code> 检查进程；再在下方 Swagger 的 Authorize 输入 API Key，并调用 <code>GET /v1/capabilities</code> 查看当前实例启用的通道。</p><pre>curl -s http://127.0.0.1:8871/v1/health
 curl -s -H "Authorization: Bearer $MEMORY_API_KEY" \
   http://127.0.0.1:8871/v1/capabilities</pre></div>
@@ -57,14 +59,14 @@ curl -s -H "Authorization: Bearer $MEMORY_API_KEY" \
 <section><h2>理解记忆生命周期与常见结果</h2>
 <table><thead><tr><th>概念 / 状态</th><th>调用时怎么理解</th></tr></thead><tbody>
 <tr><td>双时态</td><td><code>valid_from / valid_to</code> 表示事实在现实中生效的时间；<code>recorded_at</code> 表示系统记录时间。时间需包含时区。</td></tr>
-<tr><td>事实修正</td><td>通过 <code>replaces_id</code> 指向旧记录；旧版本保留，不能静默覆盖。</td></tr>
-<tr><td>软遗忘</td><td><code>DELETE</code> 撤回当前相信的事实并保留审计记录，不等于物理清除对象文件。</td></tr>
+<tr><td>事实修正</td><td>用 <code>replaces_id</code> 指向待替换的记忆。旧记录保留，并记录替换关系。</td></tr>
+<tr><td>软删除</td><td><code>DELETE</code> 将记忆状态改为 forgotten 并保留审计记录；证据对象文件不会因此删除。</td></tr>
 <tr><td>检索响应</td><td><code>channels</code> 说明命中来源；<code>degraded_channels</code> 非空表示某些召回通道降级。分数是召回分，重排改变顺序，不改原召回分。</td></tr>
 <tr><td>401 / 403</td><td>缺少有效凭据或当前凭据没有权限。</td></tr>
 <tr><td>404 / 409 / 422</td><td>租户下资源不存在 / 幂等或策略冲突 / 字段、时间或请求格式校验失败。</td></tr>
 <tr><td>503</td><td>搜索适配器、重排器或其他可选依赖未启用或暂不可用。先查看 capabilities；不要无上限快速重试。</td></tr>
 </tbody></table></section>
-<section class="api-intro" id="api-reference"><h2>Swagger API</h2><p>以下接口列表直接读取本服务的 <code>/openapi.json</code>。先点右上角 Authorize，粘贴 API Key（不要带 Bearer 前缀）；然后搜索接口、展开、点 Try it out 并执行。受保护接口的 Swagger 会自动加入认证头。</p><span class="hint">示例中的 $MEMORY_API_KEY 是占位变量。真实 Key 仅由你从服务管理员处取得；本页不预填、不展示，也不持久保存真实 Key。</span></section>
+<section class="api-intro" id="api-reference"><h2>Swagger API</h2><p>以下接口列表直接读取本服务的 <code>/openapi.json</code>。先点右上角 Authorize，粘贴 API Key（不要带 Bearer 前缀）；然后搜索接口、展开、点 Try it out 并执行。受保护接口的 Swagger 会自动加入认证头。</p><span class="hint">示例中的 $MEMORY_API_KEY 是占位变量。真实 Key 由部署管理员单独签发；本页不包含或保存 Key 值。</span></section>
 <div id="swagger-ui"></div><div id="fallback"><b>Swagger UI 资源未加载。</b> 可直接查看 <a href="/openapi.json">机器可读接口定义</a>，并确认浏览器可访问 Swagger UI CDN。</div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script><script>

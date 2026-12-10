@@ -95,12 +95,10 @@ def test_unified_docs_and_openapi_are_published_with_bearer_security():
     assert 'id="quickstart"' in docs.text
     assert 'id="migration"' in docs.text
     assert 'id="api-reference"' in docs.text
-    for old_path, anchor in (("/docs/manual", "/docs#api-reference"),
-                             ("/docs/quickstart", "/docs#quickstart"),
-                             ("/docs/swagger", "/docs#api-reference")):
+    for old_path in ("/docs/manual", "/docs/quickstart", "/docs/swagger"):
         response=client.get(old_path, follow_redirects=False)
         assert response.status_code==307
-        assert response.headers["location"]==anchor
+        assert response.headers["location"]=="/docs"
     spec=client.get("/openapi.json")
     assert spec.status_code==200
     body=spec.json()

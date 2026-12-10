@@ -1,5 +1,6 @@
 services:
   memory-db:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: docker/Dockerfile

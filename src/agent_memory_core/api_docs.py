@@ -20,7 +20,7 @@ SERVICE_DESCRIPTION = """\
 **本地优先、证据可追溯的 Agent 记忆服务。** PostgreSQL 是唯一事实源；pgvector 与
 Apache AGE 只是可选的召回索引；对象存储与 Temporal 是彼此独立的可选适配器。
 
-## 五分钟上手
+## 快速理解调用链路
 
 ```bash
 export API=http://127.0.0.1:8000
@@ -70,7 +70,7 @@ API Credential，并通过 `X-Memory-Tenant` 选择已加入的租户。
 ## 相关入口
 
 - `/dashboard/` 可视化台账（同源、无需 CORS）
-- `/docs` 完整接口文档（快速开始、迁移验收与可交互端点参考共用一页）
+- `/docs` 唯一完整接口文档（架构、调用说明与下方交互式 API 在同一页）
 """
 
 TAG_METADATA = [

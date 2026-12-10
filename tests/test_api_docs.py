@@ -70,7 +70,7 @@ def test_service_description_explains_auth_and_error_contract():
         assert phrase in SERVICE_DESCRIPTION
 
 
-def test_docs_is_the_single_complete_document_without_a_cdn():
+def test_docs_is_the_single_complete_architecture_guide_and_swagger_page():
     response = TestClient(_app()).get("/docs")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
@@ -79,36 +79,66 @@ def test_docs_is_the_single_complete_document_without_a_cdn():
     assert 'id="quickstart"' in body
     assert 'id="migration"' in body
     assert 'id="api-reference"' in body
-    assert "正在读取 /openapi.json" in body
-    assert "sessionStorage.setItem(\"amc.key\"" in body
-    assert "cdn.jsdelivr.net" not in body
+    assert "整体架构与数据流" in body
+    assert "第一次调用：按这个顺序走" in body
+    assert "理解记忆生命周期与常见结果" in body
+    assert "Swagger API" in body
+    assert 'id="swagger-ui"' in body
+    assert "SwaggerUIBundle" in body
+    assert 'url:"/openapi.json"' in body
+    assert "persistAuthorization:false" in body
     assert "/docs/manual" not in body
     assert "/docs/quickstart" not in body
 
 
-def test_legacy_documentation_urls_point_into_the_single_page():
+def test_legacy_documentation_urls_redirect_to_the_single_page():
     client = TestClient(_app())
-    expected = {
-        "/docs/manual": "/docs#api-reference",
-        "/docs/quickstart": "/docs#quickstart",
-        "/docs/swagger": "/docs#api-reference",
-        "/redoc": "/docs#api-reference",
-    }
-    for path, location in expected.items():
+    for path in ("/docs/manual", "/docs/quickstart", "/docs/swagger", "/redoc"):
         response = client.get(path, follow_redirects=False)
         assert response.status_code in {307, 308}
-        assert response.headers["location"] == location
+        assert response.headers["location"] == "/docs"
 
 
-def test_documentation_endpoints_are_one_canonical_page():
-    client = TestClient(_app())
-    response = client.get("/docs")
+def test_docs_is_the_single_complete_architecture_guide_and_swagger_page():
+    response = TestClient(_app()).get("/docs")
     assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    body = response.text
+    assert "完整接口文档" in body
+    assert 'id="quickstart"' in body
+    assert 'id="migration"' in body
+    assert 'id="api-reference"' in body
+    assert "整体架构与数据流" in body
+    assert "第一次调用：按这个顺序走" in body
+    assert "理解记忆生命周期与常见结果" in body
+    assert "Swagger API" in body
+    assert 'id="swagger-ui"' in body
+    assert "SwaggerUIBundle" in body
+    assert 'url:"/openapi.json"' in body
+    assert "persistAuthorization:false" in body
+    assert "/docs/manual" not in body
+    assert "/docs/quickstart" not in body
+
+
+def test_legacy_documentation_urls_redirect_to_one_docs_page():
+    client = TestClient(_app())
     for path in ("/docs/manual", "/docs/quickstart", "/docs/swagger", "/redoc"):
-        redirect = client.get(path, follow_redirects=False)
-        assert redirect.headers["location"].startswith("/docs#")
-    assert "33 个 REST 接口" not in response.text
-    assert "219 项自动化测试" not in response.text
+        response = client.get(path, follow_redirects=False)
+        assert response.status_code in {307, 308}
+        assert response.headers["location"] == "/docs"
+
+
+def test_docs_page_contains_architecture_usage_and_swagger_in_order():
+    response = TestClient(_app()).get("/docs")
+    assert response.status_code == 200
+    body = response.text
+    positions = [body.index(text) for text in (
+        "整体架构与数据流", "第一次调用：按这个顺序走",
+        "理解记忆生命周期与常见结果", "Swagger API", 'id="swagger-ui"',
+    )]
+    assert positions == sorted(positions)
+    assert "33 个 REST 接口" not in body
+    assert "219 项自动化测试" not in body
 
 
 def test_manual_asset_is_packaged():

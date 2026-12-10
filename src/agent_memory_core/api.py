@@ -1912,19 +1912,19 @@ def create_app(*, api_key=None, tenant_id=None, store_factory=None,
 
         @app.get("/docs/swagger", include_in_schema=False)
         def swagger_ui_alias():
-            return RedirectResponse("/docs#api-reference")
+            return RedirectResponse("/docs")
 
         @app.get("/docs/manual", include_in_schema=False)
         def api_manual():
-            return RedirectResponse("/docs#api-reference")
+            return RedirectResponse("/docs")
 
         @app.get("/docs/quickstart", include_in_schema=False)
         def api_quickstart():
-            return RedirectResponse("/docs#quickstart")
+            return RedirectResponse("/docs")
 
         @app.get("/redoc", include_in_schema=False)
         def redoc_redirect():
-            return RedirectResponse("/docs#api-reference")
+            return RedirectResponse("/docs")
 
     install_api_docs(app)
 

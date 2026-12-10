@@ -88,6 +88,19 @@ def test_manual_is_served_without_a_cdn():
     assert "/openapi.json" in body
 
 
+def test_swagger_entry_is_compact_and_uses_searchable_collapsed_operations():
+    response = TestClient(_app()).get("/docs")
+    assert response.status_code == 200
+    body = response.text
+    assert "AMC Extended API" in body
+    assert "部署架构图（可展开）" in body
+    assert 'docExpansion:"none"' in body
+    assert "filter:true" in body
+    assert "persistAuthorization:false" in body
+    assert "192.168.16.102:8871" not in body
+    assert "&lt;MEMORY_API_KEY&gt;" in body
+
+
 def test_swagger_ui_is_kept_as_an_alias():
     response = TestClient(_app()).get("/docs/swagger")
     assert response.status_code == 200
@@ -111,3 +124,4 @@ def test_manual_asset_is_packaged():
     assert DOCS_HTML.is_file()
     packaged = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
     assert "resources/docs/" in packaged
+

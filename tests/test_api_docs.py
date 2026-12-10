@@ -87,6 +87,11 @@ def test_docs_is_the_single_complete_architecture_guide_and_swagger_page():
     assert "SwaggerUIBundle" in body
     assert 'url:"/openapi.json"' in body
     assert "persistAuthorization:false" in body
+    assert "Authorization: Bearer $MEMORY_API_KEY" in body
+    assert "Authorize" in body and "不要输入" in body
+    assert "http://127.0.0.1:8871/v1/memories" in body
+    assert "http://127.0.0.1:18871" not in body
+    assert "替换成 AMC Extended API Key" in body
     assert "/docs/manual" not in body
     assert "/docs/quickstart" not in body
 
@@ -116,6 +121,11 @@ def test_docs_is_the_single_complete_architecture_guide_and_swagger_page():
     assert "SwaggerUIBundle" in body
     assert 'url:"/openapi.json"' in body
     assert "persistAuthorization:false" in body
+    assert "Authorization: Bearer $MEMORY_API_KEY" in body
+    assert "Authorize" in body and "不要输入" in body
+    assert "http://127.0.0.1:8871/v1/memories" in body
+    assert "http://127.0.0.1:18871" not in body
+    assert "替换成 AMC Extended API Key" in body
     assert "/docs/manual" not in body
     assert "/docs/quickstart" not in body
 

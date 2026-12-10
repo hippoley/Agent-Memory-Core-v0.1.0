@@ -70,7 +70,7 @@ API Credential，并通过 `X-Memory-Tenant` 选择已加入的租户。
 ## 相关入口
 
 - `/dashboard/` 可视化台账（同源、无需 CORS）
-- `/docs/swagger` 标准 Swagger UI（需要能访问 CDN）
+- `/docs` 完整接口文档（快速开始、迁移验收与可交互端点参考共用一页）
 """
 
 TAG_METADATA = [

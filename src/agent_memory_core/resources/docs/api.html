@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>AMC Extended · API 文档 · 接口参考</title>
+<title>AMC Extended · API 文档</title>
 <style>
   :root{
     --paper:#F3EEE4; --card:#FCFAF4; --ink:#14110C; --ink-2:#3B352C; --muted:#7C7466;
@@ -193,9 +193,9 @@
       <input id="key" type="password" placeholder="Bearer key" autocomplete="off" />
       <button id="keySave">保存</button>
     </div>
-    <a class="toplink" href="/docs/quickstart">快速开始</a>
-    <a class="toplink" href="/docs/manual">接口参考</a>
-    <a class="toplink" href="/docs">在线接口</a>
+    <a class="toplink" href="#quickstart">快速开始</a>
+    <a class="toplink" href="#migration">知识迁移</a>
+    <a class="toplink" href="#api-reference">全部接口</a>
     <a class="toplink" href="/openapi.json">OpenAPI JSON</a>
     <a class="toplink" href="/dashboard/">记忆看板</a>
   </div></div></div>
@@ -203,7 +203,7 @@
 <div class="wrap">
   <header class="hero">
     <p class="eyebrow">接口参考 · OpenAPI <span id="ver">3.1</span></p>
-    <h1>接口参考 <em>·</em> 每个端点都讲清它的<em>用户故事</em></h1>
+    <h1>完整接口文档 <em>·</em> 从快速接入到逐条调试</h1>
     <p class="lede">这不是一份把路径和状态码堆在一起的清单。每个接口都回答三个问题：
       谁在什么处境下调用它、它替调用方解决了什么、失败了该怎么读。所有示例都可以直接在页内执行。</p>
     <div class="meta">
@@ -230,7 +230,7 @@
           <p>删除只是不再相信；行、事件与时间线仍在，随时能回答“当时为什么这么写”。</p></div>
       </div>
 
-      <section class="quickstart">
+      <section class="quickstart" id="quickstart">
         <h3>先跑通一条链路</h3>
         <p>下面四条命令覆盖了「探活 → 探能力 → 写一句自然语言 → 回看台账」的完整闭环。</p>
         <pre><button class="copy">复制</button><span class="c"># 1. 进程活着（无需鉴权）</span>
@@ -249,6 +249,19 @@ curl -s -H "Authorization: Bearer $KEY" \
   "$API/v1/memories?include_superseded=true&limit=20"</pre>
       </section>
 
+      <section class="quickstart" id="migration">
+        <h3>知识与证据迁移验收</h3>
+        <p>按“原件 → 对象哈希 → 记忆与来源 → 向量 → 检索”逐层核对。块快照可保留文本，但不能代替缺失的原始文件。</p>
+        <ol>
+          <li><code>PUT /v1/objects</code> 上传原始字节（不是 multipart，单个对象上限 10 MiB），记录响应中的 SHA-256。</li>
+          <li><code>GET /v1/objects/{digest}</code> 下载对象并复算哈希；确认原始文件字节一致。</li>
+          <li><code>POST /v1/memories</code> 写入分块正文、稳定的 <code>source_id</code>、时区完整的 <code>valid_from</code> 和 <code>object_sha256</code>。</li>
+          <li><code>GET /v1/memories/{memory_id}/sources</code> 核对来源；用 <code>POST /v1/search</code> 先关闭重排验证召回，再按需开启重排。</li>
+          <li>分开记录原件数、分块数、来源数、向量数和检索验收结果。旧向量只有在模型与维度完全一致时才能复用，否则保留原记录并重新嵌入。</li>
+        </ol>
+      </section>
+
+      <div id="api-reference"></div>
       <div id="sections"><div class="empty">正在读取 /openapi.json…</div></div>
 
       <div class="foot">

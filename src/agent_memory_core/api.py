@@ -86,9 +86,6 @@ def _subject_resolver(db):
     return resolve
 
 
-_SWAGGER_PAGE = (Path(__file__).resolve().parent / "resources" / "docs" / "swagger.html").read_text(encoding="utf-8")
-
-
 def require_uuid(memory_id: str) -> str:
     """Reject non-UUID path identifiers before they reach SQL.
 
@@ -334,9 +331,8 @@ def create_app(*, api_key=None, tenant_id=None, store_factory=None,
         title="Agent Memory Core API",
         version=CONTRACT_VERSION,
         description=SERVICE_DESCRIPTION,
-        # The built-in pages depend on a CDN; this service is deployed on
-        # isolated networks, so /docs is served from packaged static assets
-        # and the stock Swagger UI stays available at /docs/swagger.
+        # The single API document is served from packaged assets so it works
+        # on isolated networks; legacy documentation URLs redirect into it.
         docs_url=None,
         redoc_url=None,
         openapi_url="/openapi.json",
@@ -1906,35 +1902,29 @@ def create_app(*, api_key=None, tenant_id=None, store_factory=None,
 
     docs_dir = Path(__file__).resolve().parent / "resources" / "docs"
     if docs_dir.is_dir():
-        # Self-contained manual: no CDN, works on an air-gapped demo network.
-        # Every operation renders its user story from the x-user-story field
-        # that install_api_docs() injects into /openapi.json.
-        # /docs is the stock Swagger UI (the entry people expect);
-        # the CDN-free manual lives at /docs/manual and /redoc points there,
-        # so an air-gapped instance still has readable API docs.
+        # One self-contained API document: its quickstart and endpoint reference
+        # both consume the same OpenAPI contract, and work without a CDN.
         @app.get("/docs", include_in_schema=False)
-        def swagger_ui():
-            return Response(_SWAGGER_PAGE, media_type="text/html; charset=utf-8")
-
-        @app.get("/docs/swagger", include_in_schema=False)
-        def swagger_ui_alias():
-            return Response(_SWAGGER_PAGE, media_type="text/html; charset=utf-8")
-
-        @app.get("/docs/manual", include_in_schema=False)
-        def api_manual():
+        def api_documentation():
             return Response(
                 (docs_dir / "api.html").read_text(encoding="utf-8"),
                 media_type="text/html; charset=utf-8")
 
+        @app.get("/docs/swagger", include_in_schema=False)
+        def swagger_ui_alias():
+            return RedirectResponse("/docs#api-reference")
+
+        @app.get("/docs/manual", include_in_schema=False)
+        def api_manual():
+            return RedirectResponse("/docs#api-reference")
+
         @app.get("/docs/quickstart", include_in_schema=False)
         def api_quickstart():
-            return Response(
-                (docs_dir / "quickstart.html").read_text(encoding="utf-8"),
-                media_type="text/html; charset=utf-8")
+            return RedirectResponse("/docs#quickstart")
 
         @app.get("/redoc", include_in_schema=False)
         def redoc_redirect():
-            return RedirectResponse("/docs/manual")
+            return RedirectResponse("/docs#api-reference")
 
     install_api_docs(app)
 

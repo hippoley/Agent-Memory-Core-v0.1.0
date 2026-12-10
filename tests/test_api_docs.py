@@ -70,70 +70,45 @@ def test_service_description_explains_auth_and_error_contract():
         assert phrase in SERVICE_DESCRIPTION
 
 
-def test_docs_entry_is_the_stock_swagger_ui():
+def test_docs_is_the_single_complete_document_without_a_cdn():
     response = TestClient(_app()).get("/docs")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
-    assert "SwaggerUIBundle" in response.text
-
-
-def test_manual_is_served_without_a_cdn():
-    client = TestClient(_app())
-    response = client.get("/docs/manual")
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/html")
     body = response.text
-    assert "接口参考" in body
-    assert "cdn.jsdelivr.net" not in body  # must work on an isolated network
-    assert "/openapi.json" in body
+    assert "完整接口文档" in body
+    assert 'id="quickstart"' in body
+    assert 'id="migration"' in body
+    assert 'id="api-reference"' in body
+    assert "正在读取 /openapi.json" in body
+    assert "sessionStorage.setItem(\"amc.key\"" in body
+    assert "cdn.jsdelivr.net" not in body
+    assert "/docs/manual" not in body
+    assert "/docs/quickstart" not in body
 
 
-def test_swagger_entry_is_compact_and_uses_searchable_collapsed_operations():
-    response = TestClient(_app()).get("/docs")
-    assert response.status_code == 200
-    body = response.text
-    assert "AMC Extended API" in body
-    assert "部署架构图（可展开）" in body
-    assert 'docExpansion:"none"' in body
-    assert "filter:true" in body
-    assert "persistAuthorization:false" in body
-    assert "192.168.16.102:8871" not in body
-    assert "&lt;MEMORY_API_KEY&gt;" in body
-
-
-def test_swagger_ui_is_kept_as_an_alias():
-    response = TestClient(_app()).get("/docs/swagger")
-    assert response.status_code == 200
-    assert "SwaggerUIBundle" in response.text
-
-
-def test_quickstart_is_served_without_a_cdn():
+def test_legacy_documentation_urls_point_into_the_single_page():
     client = TestClient(_app())
-    response = client.get("/docs/quickstart")
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/html")
-    body = response.text
-    assert "快速开始" in body
-    assert "三步用起来" in body          # the what-it-is / how-to-use sections
-    assert "source_id" in body           # examples use verified, correct fields
-    assert "cdn.jsdelivr.net" not in body  # must work on an isolated network
-    assert "/dashboard/" in body and "/docs" in body
-
-
-def test_documentation_pages_share_one_navigation_and_current_contract():
-    client = TestClient(_app())
-    pages = {
-        "/docs": client.get("/docs").text,
-        "/docs/manual": client.get("/docs/manual").text,
-        "/docs/quickstart": client.get("/docs/quickstart").text,
+    expected = {
+        "/docs/manual": "/docs#api-reference",
+        "/docs/quickstart": "/docs#quickstart",
+        "/docs/swagger": "/docs#api-reference",
+        "/redoc": "/docs#api-reference",
     }
-    for body in pages.values():
-        for href in ("/docs/quickstart", "/docs/manual", "/docs", "/openapi.json", "/dashboard/"):
-            assert href in body, href
-        assert "33 个 REST 接口" not in body
-        assert "219 项自动化测试" not in body
-    assert "sessionStorage.setItem(\"amc.key\"" in pages["/docs/manual"]
-    assert "localStorage.setItem(\"amc.key\"" not in pages["/docs/manual"]
+    for path, location in expected.items():
+        response = client.get(path, follow_redirects=False)
+        assert response.status_code in {307, 308}
+        assert response.headers["location"] == location
+
+
+def test_documentation_endpoints_are_one_canonical_page():
+    client = TestClient(_app())
+    response = client.get("/docs")
+    assert response.status_code == 200
+    for path in ("/docs/manual", "/docs/quickstart", "/docs/swagger", "/redoc"):
+        redirect = client.get(path, follow_redirects=False)
+        assert redirect.headers["location"].startswith("/docs#")
+    assert "33 个 REST 接口" not in response.text
+    assert "219 项自动化测试" not in response.text
 
 
 def test_manual_asset_is_packaged():

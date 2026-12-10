@@ -80,7 +80,7 @@ def test_search_endpoint_reports_unconfigured_adapter():
     assert result.status_code==503
 
 
-def test_swagger_and_openapi_are_published_with_bearer_security():
+def test_unified_docs_and_openapi_are_published_with_bearer_security():
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
     from agent_memory_core.api import create_app
@@ -89,17 +89,18 @@ def test_swagger_and_openapi_are_published_with_bearer_security():
         tenant_id="home",
     )
     client=TestClient(app)
-    # /docs is the stock Swagger UI entry; the CDN-free manual lives at
-    # /docs/manual so an air-gapped instance still has readable API docs.
     docs=client.get("/docs")
     assert docs.status_code==200
-    assert "swagger-ui" in docs.text.lower()
-    manual=client.get("/docs/manual")
-    assert manual.status_code==200
-    assert "接口手册" in manual.text
-    swagger=client.get("/docs/swagger")
-    assert swagger.status_code==200
-    assert "swagger-ui" in swagger.text.lower()
+    assert "完整接口文档" in docs.text
+    assert 'id="quickstart"' in docs.text
+    assert 'id="migration"' in docs.text
+    assert 'id="api-reference"' in docs.text
+    for old_path, anchor in (("/docs/manual", "/docs#api-reference"),
+                             ("/docs/quickstart", "/docs#quickstart"),
+                             ("/docs/swagger", "/docs#api-reference")):
+        response=client.get(old_path, follow_redirects=False)
+        assert response.status_code==307
+        assert response.headers["location"]==anchor
     spec=client.get("/openapi.json")
     assert spec.status_code==200
     body=spec.json()

@@ -10,7 +10,8 @@ import importlib
 import logging
 import os
 import signal
-import time
+from collections.abc import Callable
+from threading import Event
 
 logger = logging.getLogger(__name__)
 
@@ -30,15 +31,20 @@ def _load_embedder(spec: str | None):
     return build_embedder()
 
 
-def _consume_vector_batch(worker, conn, handlers, *, limit: int) -> int:
+def _consume_vector_batch(worker, conn, handlers, *, limit: int,
+                          should_stop: Callable[[], bool] | None = None) -> int:
     """Prepare model output outside SQL transactions, then persist and acknowledge.
 
     A session advisory lock coordinates vector inference across worker replicas
     without holding a delivery row lock while the local embedding provider runs.
+    A stop request prevents new inference; an active task still persists and
+    acknowledges its result before releasing the advisory lock.
     """
     completed = 0
     skipped_event_ids = []
     for _ in range(limit * 2):
+        if should_stop is not None and should_stop():
+            break
         with conn.transaction():
             row = conn.execute(
                 """SELECT d.event_id,o.tenant_id,o.aggregate_id,o.event_type,o.payload
@@ -77,6 +83,8 @@ def _consume_vector_batch(worker, conn, handlers, *, limit: int) -> int:
             if current is None or current[0] != "pending" or not current[1]:
                 skipped_event_ids.append(event_id)
                 continue
+            if should_stop is not None and should_stop():
+                break
             try:
                 prepared = handlers.prepare_vector(
                     conn, tenant_id, aggregate_id, payload)
@@ -127,31 +135,37 @@ def run(*, poll_seconds: float = 1.0, batch_size: int = 20) -> None:
         logger.info("Vector projection enabled: model=%s",
                     getattr(embedder, "model_id", "custom"))
     tenant_id = configured_worker_tenant()
-    stopping = False
+    stopping = Event()
 
     def stop(*_):
-        nonlocal stopping
-        stopping = True
+        stopping.set()
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    while not stopping:
+    while not stopping.is_set():
         db = PostgresMemory(dsn)
         try:
             assert_worker_tenant(db, tenant_id)
             worker = ProjectionWorker(db.conn)
             handlers = PostgresProjectionHandlers(embedder=embedder)
+            if stopping.is_set():
+                break
             fts_done = worker.consume(channel="fts", handler=handlers.full_text, limit=batch_size)
+            if stopping.is_set():
+                break
             # AGE graph projection under principal-bound RLS is not yet
             # independently authorized; leave its delivery pending.
             graph_done = 0 if tenant_id else worker.consume(
                 channel="graph", handler=handlers.graph, limit=batch_size)
+            if stopping.is_set():
+                break
             vector_done = 0
             if embedder is not None:
                 vector_done = _consume_vector_batch(
-                    worker, db.conn, handlers, limit=batch_size)
+                    worker, db.conn, handlers, limit=batch_size,
+                    should_stop=stopping.is_set)
             if not (fts_done or graph_done or vector_done):
-                time.sleep(poll_seconds)
+                stopping.wait(poll_seconds)
         finally:
             db.close()
 

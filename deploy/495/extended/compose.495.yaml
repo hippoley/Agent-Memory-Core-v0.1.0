@@ -11,7 +11,9 @@ x-ollama-env: &ollama_env
 services:
   memory-api:
     extra_hosts: ["host.docker.internal:host-gateway"]
-    environment: *ollama_env
+    environment:
+      <<: *ollama_env
+      MEMORY_TENANT_ID: ${MEMORY_TENANT_ID:?Load .env.local with the existing production tenant}
   memory-worker:
     extra_hosts: ["host.docker.internal:host-gateway"]
     environment: *ollama_env

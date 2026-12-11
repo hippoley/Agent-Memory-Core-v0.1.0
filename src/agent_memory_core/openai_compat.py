@@ -16,6 +16,7 @@ import json
 import math
 import re
 import hashlib
+import http.client
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
@@ -155,7 +156,7 @@ class OpenAICompatFactExtractor:
         try:
             with self._opener.open(request, timeout=self.timeout) as response:
                 raw = response.read(1024 * 1024 + 1)
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
             raise RuntimeError("Extractor endpoint unavailable") from exc
         if len(raw) > 1024 * 1024:
             raise RuntimeError("Extractor response exceeds 1 MiB")
@@ -260,7 +261,7 @@ class OpenAICompatEmbedder:
         try:
             with self._opener.open(request, timeout=self.timeout) as response:
                 raw = response.read(8 * 1024 * 1024 + 1)
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
             raise RuntimeError("Embedding endpoint unavailable") from exc
         if len(raw) > 8 * 1024 * 1024:
             raise RuntimeError("Embedding response exceeds 8 MiB")

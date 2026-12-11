@@ -333,3 +333,127 @@ def test_projection_worker_releases_vector_lock_when_delivery_is_already_done():
     assert prepare_calls == [] and persist_calls == []
     assert worker.calls == 0 and worker.acknowledged == []
     assert conn.advisory_locked is False and conn.unlock_count == 1
+
+
+def test_projection_worker_does_not_claim_vector_after_stop():
+    from types import SimpleNamespace
+    from agent_memory_core.projection_worker import _consume_vector_batch
+
+    conn = SimpleNamespace(
+        transaction=lambda: pytest.fail("stopped worker must not query for work"))
+    assert _consume_vector_batch(None, conn, None, limit=20,
+                                 should_stop=lambda: True) == 0
+
+
+def test_projection_worker_finishes_inflight_vector_before_stopping():
+    from threading import Event
+    from agent_memory_core.projection_worker import _consume_vector_batch
+
+    conn, handlers, worker, prepare_calls, persist_calls = _vector_batch_path_fakes()
+    stopping = Event()
+    queries = []
+    execute = conn.execute
+    prepare = handlers.prepare_vector
+
+    def record_query(query, params=()):
+        queries.append(query)
+        return execute(query, params)
+
+    def stop_during_inference(*args):
+        stopping.set()
+        return prepare(*args)
+
+    conn.execute = record_query
+    handlers.prepare_vector = stop_during_inference
+    assert _consume_vector_batch(worker, conn, handlers, limit=20,
+                                 should_stop=stopping.is_set) == 1
+    assert prepare_calls == [True] and persist_calls == [True]
+    assert worker.acknowledged == ["event-1"]
+    assert conn.advisory_locked is False and conn.unlock_count == 1
+    assert sum("SELECT d.event_id" in query for query in queries) == 1
+
+
+def test_projection_worker_stop_before_inference_releases_vector_lock():
+    from threading import Event
+    from agent_memory_core.projection_worker import _consume_vector_batch
+
+    conn, handlers, worker, prepare_calls, persist_calls = _vector_batch_path_fakes()
+    stopping = Event()
+    execute = conn.execute
+
+    def stop_after_lock(query, params=()):
+        result = execute(query, params)
+        if "SELECT status, available_at" in query:
+            stopping.set()
+        return result
+
+    conn.execute = stop_after_lock
+    assert _consume_vector_batch(worker, conn, handlers, limit=20,
+                                 should_stop=stopping.is_set) == 0
+    assert prepare_calls == [] and persist_calls == []
+    assert worker.calls == 0 and worker.acknowledged == []
+    assert conn.advisory_locked is False and conn.unlock_count == 1
+
+
+@pytest.mark.parametrize("stop_after,expected_channels", [
+    ("fts", ["fts"]),
+    ("graph", ["fts", "graph"]),
+    ("idle", ["fts", "graph", "vector"]),
+])
+def test_projection_worker_stops_between_channels_and_wakes_idle_wait(
+        monkeypatch, stop_after, expected_channels):
+    from threading import Event
+    from types import SimpleNamespace
+    from agent_memory_core import projection_worker, postgres, projections, worker_identity
+
+    stopping = Event()
+    signals = {}
+    channels = []
+    waits = []
+    databases = []
+
+    class Database:
+        conn = object()
+        closed = False
+
+        def __init__(self, _dsn): databases.append(self)
+        def close(self): self.closed = True
+
+    class Worker:
+        def __init__(self, _conn): pass
+
+        def consume(self, *, channel, **_kwargs):
+            channels.append(channel)
+            if channel == stop_after:
+                signals[projection_worker.signal.SIGTERM]()
+            return 0
+
+    def vector_batch(*_args, should_stop, **_kwargs):
+        assert not should_stop()
+        channels.append("vector")
+        return 0
+
+    def idle_wait(timeout):
+        waits.append(timeout)
+        signals[projection_worker.signal.SIGTERM]()
+        return True
+
+    monkeypatch.setenv("MEMORY_DSN", "unused")
+    monkeypatch.setattr(projection_worker, "Event", lambda: stopping)
+    monkeypatch.setattr(stopping, "wait", idle_wait)
+    monkeypatch.setattr(projection_worker.signal, "signal",
+                        lambda number, handler: signals.update({number: handler}))
+    monkeypatch.setattr(projection_worker, "_load_embedder", lambda _spec: object())
+    monkeypatch.setattr(projection_worker, "_consume_vector_batch", vector_batch)
+    monkeypatch.setattr(postgres, "PostgresMemory", Database)
+    monkeypatch.setattr(projections, "ProjectionWorker", Worker)
+    monkeypatch.setattr(projections, "PostgresProjectionHandlers",
+                        lambda **_kwargs: SimpleNamespace(full_text=None, graph=None))
+    monkeypatch.setattr(worker_identity, "configured_worker_tenant", lambda: None)
+    monkeypatch.setattr(worker_identity, "assert_worker_tenant", lambda *_args: None)
+
+    projection_worker.run(poll_seconds=120, batch_size=20)
+
+    assert channels == expected_channels
+    assert waits == ([120] if stop_after == "idle" else [])
+    assert len(databases) == 1 and databases[0].closed

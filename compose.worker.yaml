@@ -14,3 +14,4 @@ services:
       MEMORY_PROJECTION_POLL_SECONDS: "1"
       MEMORY_PROJECTION_BATCH_SIZE: "20"
     restart: unless-stopped
+    stop_grace_period: 60s

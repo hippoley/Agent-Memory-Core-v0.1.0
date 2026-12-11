@@ -226,6 +226,7 @@ def _vector_batch_path_fakes(*, current_state=("pending", True),
             self.selected = False
             self.advisory_locked = False
             self.unlock_count = 0
+            self.deferred_updates = []
 
         class Transaction:
             def __init__(self, conn): self.conn = conn
@@ -245,6 +246,9 @@ def _vector_batch_path_fakes(*, current_state=("pending", True),
                 return SimpleNamespace(fetchone=lambda: (was_locked,))
             if "SELECT status, available_at" in query:
                 return SimpleNamespace(fetchone=lambda: current_state)
+            if "SET available_at=clock_timestamp()" in query:
+                self.deferred_updates.append(params)
+                return SimpleNamespace(fetchone=lambda: None)
             if "SELECT d.event_id" in query:
                 if self.selected or params[0]:
                     return SimpleNamespace(fetchone=lambda: None)
@@ -333,6 +337,46 @@ def test_projection_worker_releases_vector_lock_when_delivery_is_already_done():
     assert prepare_calls == [] and persist_calls == []
     assert worker.calls == 0 and worker.acknowledged == []
     assert conn.advisory_locked is False and conn.unlock_count == 1
+
+
+@pytest.mark.parametrize("error_type,code,retry_after", [
+    ("busy", "admission_busy", 2.0),
+    ("pressure", "admission_memory_pressure", 30.0),
+    ("uncertain", "admission_uncertain", 30.0),
+    ("status", "admission_backend_status_unavailable", 30.0),
+    ("state", "admission_state_unavailable", 30.0),
+])
+def test_projection_worker_defers_gateway_rejection_without_attempt_or_ack(
+        error_type, code, retry_after, caplog):
+    from agent_memory_core.model_admission import (
+        ModelAdmissionBackendStatusUnavailable, ModelAdmissionBusy,
+        ModelAdmissionMemoryPressure, ModelAdmissionStateUnavailable,
+        ModelAdmissionUncertain)
+    from agent_memory_core.projection_worker import _consume_vector_batch
+
+    classes = {
+        "busy": ModelAdmissionBusy,
+        "pressure": ModelAdmissionMemoryPressure,
+        "uncertain": ModelAdmissionUncertain,
+        "status": ModelAdmissionBackendStatusUnavailable,
+        "state": ModelAdmissionStateUnavailable,
+    }
+    error = classes[error_type](code, retry_after)
+    conn, handlers, worker, prepare_calls, persist_calls = _vector_batch_path_fakes(
+        prepare_error=error)
+
+    assert _consume_vector_batch(worker, conn, handlers, limit=20) == 0
+    assert prepare_calls == [True] and persist_calls == []
+    assert worker.calls == 0 and worker.acknowledged == []
+    assert worker.handler_errors == []
+    assert len(conn.deferred_updates) == 1
+    delay, jitter, stored_code, event_id = conn.deferred_updates[0]
+    assert delay == retry_after and 0 < jitter <= 3
+    assert stored_code == code and event_id == "event-1"
+    assert conn.advisory_locked is False and conn.unlock_count == 1
+    expected_level = "ERROR" if error_type == "uncertain" else "WARNING"
+    assert any(record.levelname == expected_level and code in record.message
+               for record in caplog.records)
 
 
 def test_projection_worker_does_not_claim_vector_after_stop():

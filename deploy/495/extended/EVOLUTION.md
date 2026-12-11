@@ -7,16 +7,31 @@ capability is not evidence that this entire path has completed successfully.
 ## Confirmed gaps and next acceptance gates
 
 * Reranking had no concurrent admission control and waited up to 90 seconds.
-  Local OpenAI-compatible extraction, direct rerank and search rerank now share
-  a single nonblocking process-local slot.
+  Local OpenAI-compatible extraction, direct rerank and search rerank first
+  gained a single nonblocking process-local slot.
   Timeout defaults to 30 seconds (`MEMORY_RERANK_TIMEOUT_SECONDS`, 1–90).
   Direct rerank returns 503 on busy/failure. Search keeps the hybrid retrieval
   order and reports `reranked=false`; callers can explicitly use `rerank=false`.
   Input and response sizes are bounded. These socket timeouts are not an
   end-to-end deadline, and extraction may make one corrective retry. No backend
-  cancellation acknowledgment exists. The slot does not coordinate embedding,
-  other API processes or the voice pipeline. Keep the API at one worker until
-  shared model admission and cancellation are verified.
+  cancellation acknowledgment exists. Fault injection proved the original slot
+  was process-local: a child process acquired it while its parent held it. Two
+  consecutive 150 ms client timeouts also left two fake-backend requests active
+  concurrently (`peak_active=2`).
+* The 495 overlay therefore adds one internal, crash-durable AMC model gate for
+  extraction, embedding and reranking across API, projection and Temporal worker
+  processes. It accepts one non-streaming request, rejects concurrent calls
+  immediately, buffers and validates the complete upstream response, and only
+  then releases admission. A client disconnect test kept backend peak activity
+  at one. Truncated HTTP and process-crash state remain fail-closed in a durable
+  marker; no timeout clears it. Exclusive marker creation and a fixed container
+  name prevent two gate processes from silently claiming the same volume.
+  Background projection admission deferrals do not consume attempt budget or
+  become dead letters. Query embedding deferral returns lexical results with a
+  controlled `vector` degradation diagnostic.
+  This gate covers only AMC clients configured for its internal URL. It does not
+  serialize ASR/TTS or arbitrary callers of host port 11435, and memory reserve
+  checks cannot prevent another process allocating immediately afterward.
 * The projection worker now reads the same embedding provider settings as the
   API and reuses an existing vector for the configured model. Model inference
   runs outside a PostgreSQL transaction. A session advisory lock excludes

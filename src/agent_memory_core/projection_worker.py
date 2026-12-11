@@ -13,6 +13,8 @@ import signal
 from collections.abc import Callable
 from threading import Event
 
+from .model_admission import AdmissionDeferred, ModelAdmissionUncertain
+
 logger = logging.getLogger(__name__)
 
 
@@ -88,6 +90,25 @@ def _consume_vector_batch(worker, conn, handlers, *, limit: int,
             try:
                 prepared = handlers.prepare_vector(
                     conn, tenant_id, aggregate_id, payload)
+            except AdmissionDeferred as exc:
+                # Gateway admission means inference never started. Preserve the
+                # task's attempt budget and make it eligible again after the
+                # class-specific cooldown plus a small database-side jitter.
+                with conn.transaction():
+                    conn.execute(
+                        """UPDATE memory_projection_deliveries
+                           SET available_at=clock_timestamp()
+                              + ((%s + random() * %s) * interval '1 second'),
+                               last_error=%s
+                           WHERE event_id=%s AND channel='vector'
+                             AND status='pending'""",
+                        (exc.retry_after, min(3.0, exc.retry_after * 0.1),
+                         exc.code, event_id),
+                    )
+                log = logger.error if isinstance(exc, ModelAdmissionUncertain) else logger.warning
+                log("Vector projection deferred by model gateway: code=%s retry_after=%ss",
+                    exc.code, exc.retry_after)
+                break
             except Exception as exc:
                 # Reuse the worker's bounded retry/dead-letter policy. The failing
                 # callback runs only after the model call has already exited.

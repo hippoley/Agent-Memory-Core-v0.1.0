@@ -148,14 +148,19 @@ def test_search_keeps_caller_embedding_unchanged():
     assert search.calls[0]["embedding"] == caller_vector
     assert search.calls[0]["model_id"] == "caller-model"
     assert embedder.texts == []
+    assert response.json()["degraded_channels"] == {}
 
 
-def test_search_degrades_to_lexical_when_provider_fails():
+@pytest.mark.parametrize("failure", [
+    RuntimeError("provider down: private endpoint or credential"),
+    RuntimeError("Local model busy"),
+])
+def test_search_degrades_to_lexical_when_provider_fails(failure):
     search = FakeSearch()
 
     class BrokenEmbedder(FakeEmbedder):
         def embed_text(self, text):
-            raise RuntimeError("provider down")
+            raise failure
 
     client = TestClient(app_with(FakeDB(), BrokenEmbedder(), search=search,
                                  flags={"semantic": True, "graph": False}))
@@ -163,6 +168,38 @@ def test_search_degrades_to_lexical_when_provider_fails():
     assert response.status_code == 200
     assert search.calls[0]["embedding"] is None
     assert search.calls[0]["model_id"] is None
+    assert response.json()["degraded_channels"] == {
+        "vector": "Query embedding unavailable",
+    }
+
+
+@pytest.mark.parametrize("diagnostics", [
+    {"fts": "Full-text index unavailable"},
+    {"fts": "Full-text index unavailable", "vector": "Existing vector diagnostic"},
+])
+def test_search_embedding_failure_preserves_existing_channel_diagnostics(diagnostics):
+    from types import SimpleNamespace
+
+    class SearchWithDiagnostics(FakeSearch):
+        def search_detailed(self, **kwargs):
+            self.calls.append(kwargs)
+            return SimpleNamespace(hits=[], channels_used=("sql",),
+                                   degraded_channels=diagnostics)
+
+    class BrokenEmbedder(FakeEmbedder):
+        def embed_text(self, text):
+            raise TimeoutError("private provider details")
+
+    original_diagnostics = dict(diagnostics)
+    search = SearchWithDiagnostics()
+    client = TestClient(app_with(FakeDB(), BrokenEmbedder(), search=search,
+                                 flags={"semantic": True, "graph": False}))
+    response = client.post("/v1/search", headers=HEADERS, json={"query": "quiet"})
+    assert response.status_code == 200, response.text
+    expected = dict(original_diagnostics)
+    expected.setdefault("vector", "Query embedding unavailable")
+    assert response.json()["degraded_channels"] == expected
+    assert diagnostics == original_diagnostics
 
 
 def test_search_returns_hybrid_results_when_reranker_fails(monkeypatch):

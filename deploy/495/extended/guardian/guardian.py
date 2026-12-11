@@ -5,8 +5,9 @@ import subprocess
 import time
 
 ROOT = "/home/qite-495/work/amc495/extended"
-SERVICES = ("memory-db", "memory-temporal", "memory-api", "memory-worker",
-            "memory-temporal-dispatcher", "memory-temporal-worker")
+SERVICES = ("memory-db", "memory-temporal", "memory-model-gate", "memory-api",
+            "memory-worker", "memory-temporal-dispatcher",
+            "memory-temporal-worker")
 COMPOSE = ["docker", "compose", "--env-file", ".env.local", "-p", "amc495_extended"]
 for name in ("compose.yaml", "compose.app.yaml", "compose.495.yaml",
              "compose.worker.yaml", "compose.temporal.yaml"):
@@ -45,6 +46,21 @@ def check(service):
                 "headers={'Authorization':'Bearer '+os.environ['MEMORY_API_KEY']}); "
                 "urllib.request.urlopen(r,timeout=5).read()")
         run(["docker", "exec", name, "python", "-c", code], timeout=10)
+    if service == "memory-model-gate":
+        code = (
+            "import urllib.error,urllib.request; "
+            "u='http://127.0.0.1:8766/readyz'; "
+            "\ntry: print(urllib.request.urlopen(u,timeout=5).status)"
+            "\nexcept urllib.error.HTTPError as e: print(e.code)")
+        readiness = run(
+            ["docker", "exec", name, "python", "-c", code], timeout=10).strip()
+        if readiness == "503":
+            # A durable in-flight marker requires an operator to first prove
+            # the backend is no longer computing. Restarting cannot reconcile
+            # that ambiguity and must never delete the marker automatically.
+            return "operator-required"
+        if readiness != "200":
+            raise RuntimeError("Unexpected model gate readiness status")
     return "ready"
 
 
@@ -58,6 +74,12 @@ def cycle():
             failures[service] = 0
             continue
         failures[service] = failures.get(service, 0) + 1
+        if state == "operator-required":
+            if failures[service] == 1 or failures[service] % 30 == 0:
+                logging.error(
+                    "component=%s state=%s action=reconcile_backend_before_marker_clear",
+                    service, state)
+            break
         logging.warning("component=%s state=%s failures=%s", service, state, failures[service])
         if state != "starting" and failures[service] >= 3:
             now = time.monotonic()

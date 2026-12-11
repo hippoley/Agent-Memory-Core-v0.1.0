@@ -1852,6 +1852,7 @@ def create_app(*, api_key=None, tenant_id=None, store_factory=None,
         try:
             query_embedding = item.embedding
             query_model_id = item.model_id
+            query_embedding_unavailable = False
             if (query_embedding is None and embedder is not None and auto_embed
                     and flags.get("semantic", False)):
                 try:
@@ -1862,6 +1863,7 @@ def create_app(*, api_key=None, tenant_id=None, store_factory=None,
                     # failing the whole search.
                     query_embedding = None
                     query_model_id = None
+                    query_embedding_unavailable = True
             service = search_factory()
             try:
                 report = service.search_detailed(
@@ -1870,6 +1872,9 @@ def create_app(*, api_key=None, tenant_id=None, store_factory=None,
                     limit=min(30, max(item.limit, 20)) if item.rerank else item.limit, valid_at=aware_iso(item.valid_at),
                     known_at=aware_iso(item.known_at),
                 )
+                degraded_channels = dict(report.degraded_channels)
+                if query_embedding_unavailable:
+                    degraded_channels.setdefault("vector", "Query embedding unavailable")
                 hits = list(report.hits)
                 reranked = False
                 if item.rerank and hits:
@@ -1901,7 +1906,7 @@ def create_app(*, api_key=None, tenant_id=None, store_factory=None,
                         for h in hits[:item.limit]
                     ],
                     "channels_used": list(report.channels_used),
-                    "degraded_channels": report.degraded_channels,
+                    "degraded_channels": degraded_channels,
                 }
             finally:
                 close = getattr(service, "close", None)

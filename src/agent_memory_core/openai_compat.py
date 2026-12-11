@@ -22,6 +22,7 @@ import urllib.request
 from urllib.parse import urlsplit
 
 from .fact_contract import EXTRACTOR_INSTRUCTION, untrusted_user_payload, validate_fact_candidates
+from .model_admission import deferred_from_http_error
 
 
 def _load_facts(content: str):
@@ -156,14 +157,27 @@ class OpenAICompatFactExtractor:
         try:
             with self._opener.open(request, timeout=self.timeout) as response:
                 raw = response.read(1024 * 1024 + 1)
+        except urllib.error.HTTPError as exc:
+            deferred = deferred_from_http_error(exc)
+            if deferred is not None:
+                raise deferred from exc
+            raise RuntimeError("Extractor endpoint unavailable") from exc
         except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
             raise RuntimeError("Extractor endpoint unavailable") from exc
         if len(raw) > 1024 * 1024:
             raise RuntimeError("Extractor response exceeds 1 MiB")
         try:
             outer = json.loads(raw)
-            choice = outer["choices"][0]
-            content = choice["message"]["content"]
+            if not isinstance(outer, dict):
+                raise ValueError("response must be an object")
+            choices = outer.get("choices")
+            if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+                raise ValueError("choices must be a nonempty object array")
+            choice = choices[0]
+            message = choice.get("message")
+            if not isinstance(message, dict) or not isinstance(message.get("content"), str):
+                raise ValueError("message content must be a string")
+            content = message["content"]
             response_model = outer.get("model")
             identity_status = ("matched" if response_model == self.model else
                                "mismatch" if response_model else "unattested")
@@ -261,6 +275,11 @@ class OpenAICompatEmbedder:
         try:
             with self._opener.open(request, timeout=self.timeout) as response:
                 raw = response.read(8 * 1024 * 1024 + 1)
+        except urllib.error.HTTPError as exc:
+            deferred = deferred_from_http_error(exc)
+            if deferred is not None:
+                raise deferred from exc
+            raise RuntimeError("Embedding endpoint unavailable") from exc
         except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
             raise RuntimeError("Embedding endpoint unavailable") from exc
         if len(raw) > 8 * 1024 * 1024:

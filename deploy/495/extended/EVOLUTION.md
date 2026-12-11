@@ -31,6 +31,8 @@ capability is not evidence that this entire path has completed successfully.
   30-second embedding socket timeout plus persistence. A stalled backend or
   database can still exceed this grace period; pending delivery replay is the
   recovery path. This is not a hard end-to-end shutdown deadline.
+  Host-side guardian recovery uses the same 60-second worker stop allowance,
+  with an 80-second command timeout; other components retain 20/40 seconds.
 * NLU recovered from a confirmed Nacos startup race: missing startup config
   caused an unauthenticated Redis fallback and repeated `NOAUTH` errors.
   A mounted startup guard now waits for Nacos before starting Java. After

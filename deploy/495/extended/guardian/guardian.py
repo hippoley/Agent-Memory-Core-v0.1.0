@@ -68,8 +68,10 @@ def cycle():
                         run(COMPOSE + ["up", "-d", "--no-build", "--pull", "never",
                                        "--no-deps", service], timeout=60)
                     else:
-                        run(["docker", "restart", "--time", "20",
-                             "amc495_extended-" + service + "-1"], timeout=40)
+                        stop_seconds = 60 if service == "memory-worker" else 20
+                        run(["docker", "restart", "--time", str(stop_seconds),
+                             "amc495_extended-" + service + "-1"],
+                            timeout=stop_seconds + 20)
                     logging.warning("component=%s recovery_requested", service)
                 except subprocess.SubprocessError:
                     logging.exception("component=%s recovery_failed", service)

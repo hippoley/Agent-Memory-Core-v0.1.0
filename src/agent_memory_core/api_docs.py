@@ -330,6 +330,7 @@ CALL_GUIDES: dict[tuple[str, str], CallGuide] = {
         steps=("省略 `embedding` 时，已配置的嵌入服务会生成查询向量。",
                "每个命中的 `channels[]` 标明召回通道（sql/vector/graph）；客户端可据此展示命中来源。",
                "`degraded_channels` 列出本次检索发生降级的通道；客户端应提示召回覆盖可能不完整。",
+               "默认会执行本地重排；重排器不可用时仍返回混合检索结果，`reranked=false` 表示本次未完成重排。传 `rerank:false` 可主动跳过重排。",
                "未配置搜索适配器返回 503。"),
         example=CURL + """ \\
   -d '{"query":"卧室温度偏好","limit":10}' \\

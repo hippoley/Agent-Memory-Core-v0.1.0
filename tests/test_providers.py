@@ -79,6 +79,17 @@ def test_selfhosted_preset_works_without_key(monkeypatch):
     assert providers.build_embedder() is not None
 
 
+def test_ollama_openai_extractor_uses_shared_local_model_slot(monkeypatch):
+    from agent_memory_core.local_model_admission import LOCAL_MODEL_SLOT
+
+    monkeypatch.setenv("MEMORY_EXTRACTOR_PROVIDER", "ollama-openai")
+    monkeypatch.setenv("MEMORY_EXTRACTOR_MODEL", "qwen3.5:35b")
+    monkeypatch.setenv("MEMORY_EXTRACTOR_BASE_URL",
+                       "http://127.0.0.1:11435/v1/chat/completions")
+    extractor = providers.build_extractor()
+    assert extractor.admission_slot is LOCAL_MODEL_SLOT
+
+
 def test_unknown_provider_is_rejected_with_actionable_message(monkeypatch):
     monkeypatch.setenv("MEMORY_EXTRACTOR_PROVIDER", "anthropic-ish")
     with pytest.raises(RuntimeError, match="Unknown provider"):

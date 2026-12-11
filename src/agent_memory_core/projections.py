@@ -129,8 +129,6 @@ class PostgresProjectionHandlers:
     def vector(self, conn, tenant_id, event_id, aggregate_id, event_type, payload):
         if self.embedder is None:
             raise RuntimeError("No local embedding function configured")
-        import json
-        from .vector_validation import vector_literal
         memory_id = payload.get("memory_id") or aggregate_id
         row = conn.execute(
             """SELECT id::text,subject_id,predicate,value,source_id
@@ -141,7 +139,63 @@ class PostgresProjectionHandlers:
             return
         claim = {"id":row[0],"subject_id":row[1],"predicate":row[2],
                  "value":row[3],"source_id":row[4]}
+        model_id_hint = getattr(self.embedder, "model_id", None)
+        if model_id_hint and self.embedding_exists(conn, memory_id, model_id_hint):
+            # API writes already persist the vector synchronously. A queued
+            # delivery must acknowledge that projection instead of embedding
+            # the same claim again and reloading a large local model.
+            return
         model_id, vector = self.embedder(claim)
+        self.persist_vector(conn, tenant_id, memory_id, model_id, vector)
+
+    def prepare_vector(self, conn, tenant_id, aggregate_id, payload):
+        """Prepare a missing vector outside the delivery transaction.
+
+        The claim read is kept in a short transaction. Model inference happens
+        only after that transaction has ended, so a slow local provider cannot
+        hold the projection row lock or a database transaction open.
+        """
+        if self.embedder is None:
+            raise RuntimeError("No local embedding function configured")
+        memory_id = payload.get("memory_id") or aggregate_id
+        with conn.transaction():
+            row = conn.execute(
+                """SELECT id::text,subject_id,predicate,value,source_id
+                   FROM memory_claims WHERE id=%s::uuid AND tenant_id=%s""",
+                (memory_id, tenant_id),
+            ).fetchone()
+            if row is None:
+                return None
+            model_id_hint = getattr(self.embedder, "model_id", None)
+            if model_id_hint and self.embedding_exists(conn, memory_id, model_id_hint):
+                return None
+            claim = {"id":row[0],"subject_id":row[1],"predicate":row[2],
+                     "value":row[3],"source_id":row[4]}
+        model_id, vector = self.embedder(claim)
+        return memory_id, model_id, vector
+
+    @staticmethod
+    def embedding_exists(conn, memory_id, model_id) -> bool:
+        """Return whether this claim already has a vector for the same model."""
+        row = conn.execute(
+            """SELECT EXISTS(
+                   SELECT 1 FROM memory_embeddings
+                    WHERE memory_id=%s::uuid AND model_id=%s
+                   UNION ALL
+                   SELECT 1 FROM memory_embeddings_512
+                    WHERE memory_id=%s::uuid AND model_id=%s
+                   UNION ALL
+                   SELECT 1 FROM memory_embeddings_1024
+                    WHERE memory_id=%s::uuid AND model_id=%s
+               )""",
+            (memory_id, model_id, memory_id, model_id, memory_id, model_id),
+        ).fetchone()
+        return bool(row and row[0])
+
+    @staticmethod
+    def persist_vector(conn, tenant_id, memory_id, model_id, vector):
+        """Persist a prepared embedding and validate its tenant/model profile."""
+        from .vector_validation import vector_literal
         literal = vector_literal(vector)
         dimension = len(vector)
         if dimension == 384:

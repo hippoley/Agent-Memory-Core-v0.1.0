@@ -196,11 +196,16 @@ def build_extractor(tenant_id: str | None = None):
                                    timeout=settings["timeout"],
                                    require_model_attestation=settings["require_model_attestation"])
     from .openai_compat import OpenAICompatFactExtractor
+    admission_slot = None
+    if settings["provider"] == "ollama-openai":
+        from .local_model_admission import LOCAL_MODEL_SLOT
+        admission_slot = LOCAL_MODEL_SLOT
     return OpenAICompatFactExtractor(
         model=settings["model"], base_url=settings["base_url"],
         api_key=settings["api_key"], timeout=settings["timeout"],
         json_mode=settings["json_mode"],
-        require_model_match=settings["require_model_attestation"])
+        require_model_match=settings["require_model_attestation"],
+        admission_slot=admission_slot)
 
 
 class ProviderEmbedder:

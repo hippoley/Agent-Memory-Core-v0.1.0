@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import hashlib
 import hmac
+import logging
 import os
 import asyncio
 import json
@@ -24,6 +25,8 @@ from .contracts import CONTRACT_VERSION, aware_iso, capabilities
 from .api_models import (HealthResponse, ReadinessResponse, CapabilitiesResponse, MemoryWriteResponse,
                          MemoryReadResponse, SearchResponse)
 from .api_docs import SERVICE_DESCRIPTION, TAG_METADATA, install as install_api_docs
+
+logger = logging.getLogger(__name__)
 
 
 def _subject_resolver(db):
@@ -255,7 +258,7 @@ class RerankRequest(BaseModel):
 
 
 class SearchRequest(BaseModel):
-    rerank: bool = Field(default=True, description="Apply local LLM reranking; failure returns 503. Set false for original hybrid ranking.")
+    rerank: bool = Field(default=True, description="Apply local LLM reranking. If unavailable, return hybrid ranking with reranked=false. Set false to skip reranking.")
     model_config = ConfigDict(extra="forbid")
     query: str = Field(min_length=1, max_length=2000)
     embedding: list[float] | None = Field(default=None, description="Caller-generated query embedding. Supported dimensions depend on configured model profile.")
@@ -1818,10 +1821,10 @@ def create_app(*, api_key=None, tenant_id=None, store_factory=None,
     def rerank_documents(item: RerankRequest, t: str = Depends(auth)):
         if sum(map(len, item.documents)) > 24000:
             raise HTTPException(status_code=422, detail="Documents exceed 24000 characters")
-        from .local_reranker import rank
+        from .local_reranker import RerankerUnavailable, rank
         try:
             order = rank(item.query, item.documents)
-        except Exception as exc:
+        except (RerankerUnavailable, OSError, TimeoutError) as exc:
             raise HTTPException(status_code=503, detail="Local reranker unavailable or invalid response") from exc
         return {"model": "qwen3.5:35b", "reranked": True, "results": [{"index": i, "rank": n+1, "document": item.documents[i]} for n,i in enumerate(order[:item.top_n])]}
 
@@ -1833,8 +1836,8 @@ def create_app(*, api_key=None, tenant_id=None, store_factory=None,
             "embedding provider is configured, the service embeds the query. A supplied "
             "embedding requires model_id. Vector and graph channels are optional; channel "
             "failures are listed in degraded_channels. Reranking is enabled by default; "
-            "set rerank=false to return the retrieval order. Missing search adapters or "
-            "reranker failures return 503."
+            "set rerank=false to skip it. If reranking is unavailable, the endpoint returns "
+            "the hybrid retrieval order with reranked=false."
         ),
         responses={503: {"description": "Hybrid search adapter is not configured."}},
     )
@@ -1868,17 +1871,22 @@ def create_app(*, api_key=None, tenant_id=None, store_factory=None,
                     known_at=aware_iso(item.known_at),
                 )
                 hits = list(report.hits)
+                reranked = False
                 if item.rerank and hits:
-                    from .local_reranker import rank
+                    from .local_reranker import RerankerUnavailable, rank
                     try:
                         documents = [json.dumps({"subject": h.subject_id, "predicate": h.predicate, "value": h.value}, ensure_ascii=False, default=str)[:800] for h in hits]
                         order = rank(item.query, documents)
                         hits = [hits[i] for i in order]
-                    except Exception as exc:
-                        raise HTTPException(status_code=503, detail="Local reranker unavailable or invalid response") from exc
+                        reranked = True
+                    except (RerankerUnavailable, OSError, TimeoutError) as exc:
+                        logger.warning(
+                            "Search reranker unavailable; returning hybrid retrieval order (%s)",
+                            type(exc).__name__,
+                        )
                 return {
                     "contract_version": CONTRACT_VERSION,
-                    "reranked": item.rerank and bool(hits),
+                    "reranked": reranked,
                     "items": [
                         {
                             "memory_id": h.memory_id, "subject_id": h.subject_id,

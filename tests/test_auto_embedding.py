@@ -165,6 +165,36 @@ def test_search_degrades_to_lexical_when_provider_fails():
     assert search.calls[0]["model_id"] is None
 
 
+def test_search_returns_hybrid_results_when_reranker_fails(monkeypatch):
+    from types import SimpleNamespace
+    from agent_memory_core import local_reranker
+
+    class SearchWithHit(FakeSearch):
+        def search_detailed(self, **kwargs):
+            self.calls.append(kwargs)
+            return SimpleNamespace(
+                hits=[SimpleNamespace(
+                    memory_id="memory-1", subject_id="bedroom",
+                    predicate="noise_preference", value={"level": "quiet"},
+                    source_id="user:1", score=0.9, channels=("sql", "vector"),
+                    valid_from=None, recorded_at=None,
+                )],
+                channels_used=("sql", "vector"), degraded_channels={},
+            )
+
+    monkeypatch.setattr(local_reranker, "rank",
+                        lambda *_args: (_ for _ in ()).throw(
+                            local_reranker.RerankerUnavailable("busy")))
+    search = SearchWithHit()
+    client = TestClient(app_with(FakeDB(), None, search=search))
+    response = client.post("/v1/search", headers=HEADERS,
+                           json={"query": "卧室安静"})
+    assert response.status_code == 200, response.text
+    assert response.json()["reranked"] is False
+    assert response.json()["items"][0]["memory_id"] == "memory-1"
+    assert response.json()["channels_used"] == ["sql", "vector"]
+
+
 def test_process_uses_embedder_for_extracted_candidates():
     from agent_memory_core.processing import MemoryProcessor
 

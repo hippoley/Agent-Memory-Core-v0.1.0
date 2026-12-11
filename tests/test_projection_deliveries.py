@@ -80,3 +80,256 @@ def test_projection_worker_validates_configuration():
         worker.enqueue(event_type="x",channels=("fts","fts"))
     with pytest.raises(ValueError):
         worker.consume(channel="",handler=lambda *args: None)
+
+
+def test_projection_worker_uses_shared_embedding_provider(monkeypatch):
+    from types import SimpleNamespace
+    from agent_memory_core import projection_worker
+
+    configured = SimpleNamespace(model_id="qwen3-embedding:0.6b")
+    monkeypatch.setattr("agent_memory_core.providers.build_embedder",
+                        lambda: configured)
+    assert projection_worker._load_embedder(None) is configured
+
+
+def test_projection_worker_custom_embedder_override_wins(monkeypatch):
+    from types import SimpleNamespace
+    from agent_memory_core import projection_worker, providers
+
+    custom = lambda _claim: ("custom-model", [0.0] * 384)
+    monkeypatch.setattr(projection_worker.importlib, "import_module",
+                        lambda _name: SimpleNamespace(embed=custom))
+    monkeypatch.setattr(providers, "build_embedder",
+                        lambda: pytest.fail("shared provider should not override custom"))
+    assert projection_worker._load_embedder("custom_provider:embed") is custom
+
+
+def test_projection_worker_vector_inference_runs_outside_database_transaction():
+    from types import SimpleNamespace
+    from agent_memory_core.projection_worker import _consume_vector_batch
+    from agent_memory_core.projections import PostgresProjectionHandlers
+
+    class Connection:
+        in_transaction = False
+        selected = False
+        advisory_locked = False
+        allow_advisory_lock = True
+
+        class Transaction:
+            def __init__(self, conn): self.conn = conn
+            def __enter__(self): self.conn.in_transaction = True
+            def __exit__(self, *_): self.conn.in_transaction = False
+
+        def transaction(self): return self.Transaction(self)
+
+        def execute(self, query, params=()):
+            if "pg_try_advisory_lock" in query:
+                self.advisory_locked = self.allow_advisory_lock
+                return SimpleNamespace(fetchone=lambda: (self.advisory_locked,))
+            if "pg_advisory_unlock" in query:
+                was_locked = self.advisory_locked
+                self.advisory_locked = False
+                return SimpleNamespace(fetchone=lambda: (was_locked,))
+            if "SELECT status, available_at" in query:
+                return SimpleNamespace(fetchone=lambda: ("pending", True))
+            if "SELECT d.event_id" in query:
+                if self.selected or params[0]:
+                    return SimpleNamespace(fetchone=lambda: None)
+                self.selected = True
+                return SimpleNamespace(fetchone=lambda: (
+                    "event-1", "tenant-1", "memory-1", "memory.claim.created", {}))
+            if "FROM memory_claims" in query:
+                return SimpleNamespace(fetchone=lambda: (
+                    "memory-1", "room", "preference", {"level": "quiet"}, "source-1"))
+            if "SELECT EXISTS" in query:
+                return SimpleNamespace(fetchone=lambda: (False,))
+            return SimpleNamespace(fetchone=lambda: None)
+
+    class Embedder:
+        model_id = "qwen3-embedding:0.6b"
+        def __call__(self, claim):
+            assert conn.in_transaction is False
+            assert conn.advisory_locked is True
+            assert claim["predicate"] == "preference"
+            return self.model_id, [0.0] * 512
+
+    conn = Connection()
+    stored = []
+    projection_handlers = PostgresProjectionHandlers(embedder=Embedder())
+    handlers = SimpleNamespace(
+        prepare_vector=projection_handlers.prepare_vector,
+        persist_vector=lambda db, tenant, memory_id, model_id, vector:
+            stored.append((db.in_transaction, db.advisory_locked, tenant,
+                           memory_id, model_id, len(vector))),
+    )
+
+    class Worker:
+        def consume(self, *, channel, handler, limit, filter_event_id):
+            assert channel == "vector" and limit == 1 and filter_event_id == "event-1"
+            with conn.transaction():
+                handler(conn, "tenant-1", "event-1", "memory-1",
+                        "memory.claim.created", {})
+            return 1
+
+    assert _consume_vector_batch(Worker(), conn, handlers, limit=1) == 1
+    assert stored == [(True, True, "tenant-1", "memory-1",
+                       "qwen3-embedding:0.6b", 512)]
+    assert conn.advisory_locked is False
+
+
+def test_projection_worker_skips_vector_when_another_worker_owns_its_lock():
+    from types import SimpleNamespace
+    from agent_memory_core.projection_worker import _consume_vector_batch
+
+    class Connection:
+        in_transaction = False
+        selected = False
+
+        class Transaction:
+            def __init__(self, conn): self.conn = conn
+            def __enter__(self): self.conn.in_transaction = True
+            def __exit__(self, *_): self.conn.in_transaction = False
+
+        def transaction(self): return self.Transaction(self)
+
+        def execute(self, query, params=()):
+            if "pg_try_advisory_lock" in query:
+                return SimpleNamespace(fetchone=lambda: (False,))
+            if "SELECT d.event_id" in query:
+                if params[0]:
+                    return SimpleNamespace(fetchone=lambda: None)
+                return SimpleNamespace(fetchone=lambda: (
+                    "event-1", "tenant-1", "memory-1", "memory.claim.created", {}))
+            pytest.fail(f"Unexpected SQL in advisory-lock test: {query}")
+
+    conn = Connection()
+    handlers = SimpleNamespace(
+        prepare_vector=lambda *_args: pytest.fail("busy task must not run inference"),
+    )
+
+    class Worker:
+        def consume(self, **_kwargs):
+            pytest.fail("busy task must not be acknowledged")
+
+    assert _consume_vector_batch(Worker(), conn, handlers, limit=1) == 0
+
+
+def _vector_batch_path_fakes(*, current_state=("pending", True),
+                             prepare_error=None, persist_error=None):
+    """Small in-memory collaborators for lock cleanup and no-ack assertions."""
+    from types import SimpleNamespace
+
+    class Connection:
+        in_transaction = False
+
+        def __init__(self):
+            self.selected = False
+            self.advisory_locked = False
+            self.unlock_count = 0
+
+        class Transaction:
+            def __init__(self, conn): self.conn = conn
+            def __enter__(self): self.conn.in_transaction = True
+            def __exit__(self, *_): self.conn.in_transaction = False
+
+        def transaction(self): return self.Transaction(self)
+
+        def execute(self, query, params=()):
+            if "pg_try_advisory_lock" in query:
+                self.advisory_locked = True
+                return SimpleNamespace(fetchone=lambda: (True,))
+            if "pg_advisory_unlock" in query:
+                self.unlock_count += 1
+                was_locked = self.advisory_locked
+                self.advisory_locked = False
+                return SimpleNamespace(fetchone=lambda: (was_locked,))
+            if "SELECT status, available_at" in query:
+                return SimpleNamespace(fetchone=lambda: current_state)
+            if "SELECT d.event_id" in query:
+                if self.selected or params[0]:
+                    return SimpleNamespace(fetchone=lambda: None)
+                self.selected = True
+                return SimpleNamespace(fetchone=lambda: (
+                    "event-1", "tenant-1", "memory-1", "memory.claim.created", {}))
+            pytest.fail(f"Unexpected SQL in vector lock test: {query}")
+
+    conn = Connection()
+    prepare_calls = []
+    persist_calls = []
+
+    def prepare(*_args):
+        prepare_calls.append(True)
+        if prepare_error:
+            raise prepare_error
+        return "memory-1", "embed-model", [0.0] * 384
+
+    def persist(*_args):
+        persist_calls.append(True)
+        if persist_error:
+            raise persist_error
+
+    handlers = SimpleNamespace(prepare_vector=prepare, persist_vector=persist)
+
+    class Worker:
+        def __init__(self):
+            self.acknowledged = []
+            self.handler_errors = []
+            self.calls = 0
+
+        def consume(self, *, channel, handler, limit, filter_event_id):
+            assert channel == "vector" and limit == 1
+            assert filter_event_id == "event-1"
+            self.calls += 1
+            try:
+                with conn.transaction():
+                    handler(conn, "tenant-1", "event-1", "memory-1",
+                            "memory.claim.created", {})
+            except Exception as exc:
+                # ProjectionWorker records retry state, but does not ack a
+                # failed handler; model that boundary without a database.
+                self.handler_errors.append(exc)
+                return 0
+            self.acknowledged.append("event-1")
+            return 1
+
+    return conn, handlers, Worker(), prepare_calls, persist_calls
+
+
+def test_projection_worker_releases_vector_lock_when_prepare_fails():
+    from agent_memory_core.projection_worker import _consume_vector_batch
+
+    conn, handlers, worker, prepare_calls, persist_calls = _vector_batch_path_fakes(
+        prepare_error=RuntimeError("embedding provider failed"))
+
+    assert _consume_vector_batch(worker, conn, handlers, limit=1) == 0
+    assert prepare_calls == [True]
+    assert persist_calls == []
+    assert len(worker.handler_errors) == 1
+    assert worker.acknowledged == []
+    assert conn.advisory_locked is False and conn.unlock_count == 1
+
+
+def test_projection_worker_releases_vector_lock_when_persist_fails():
+    from agent_memory_core.projection_worker import _consume_vector_batch
+
+    conn, handlers, worker, prepare_calls, persist_calls = _vector_batch_path_fakes(
+        persist_error=RuntimeError("database write failed"))
+
+    assert _consume_vector_batch(worker, conn, handlers, limit=1) == 0
+    assert prepare_calls == [True]
+    assert persist_calls == [True]
+    assert len(worker.handler_errors) == 1
+    assert worker.acknowledged == []
+    assert conn.advisory_locked is False and conn.unlock_count == 1
+
+
+def test_projection_worker_releases_vector_lock_when_delivery_is_already_done():
+    from agent_memory_core.projection_worker import _consume_vector_batch
+
+    conn, handlers, worker, prepare_calls, persist_calls = _vector_batch_path_fakes(
+        current_state=("done", False))
+
+    assert _consume_vector_batch(worker, conn, handlers, limit=1) == 0
+    assert prepare_calls == [] and persist_calls == []
+    assert worker.calls == 0 and worker.acknowledged == []
+    assert conn.advisory_locked is False and conn.unlock_count == 1

@@ -43,7 +43,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 class OpenAICompatFactExtractor:
     def __init__(self, *, model: str, base_url: str, api_key: str | None = None,
                  timeout: float = 30.0, json_mode: bool = True,
-                 require_model_match: bool = False):
+                 require_model_match: bool = False, admission_slot=None):
         if not isinstance(model, str) or not model.strip() or timeout <= 0:
             raise ValueError("A model and positive timeout are required")
         parsed = urlsplit(base_url)
@@ -60,6 +60,7 @@ class OpenAICompatFactExtractor:
         self.timeout = timeout
         self.json_mode = json_mode
         self.require_model_match = require_model_match
+        self.admission_slot = admission_slot
         self.attestations: list[dict] = []
         self._opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}), _NoRedirect())
@@ -89,6 +90,16 @@ class OpenAICompatFactExtractor:
         """
         if not isinstance(text, str) or not text.strip() or len(text) > 100000:
             raise ValueError("Nonempty text up to 100000 characters required")
+        if self.admission_slot is not None and not self.admission_slot.acquire(blocking=False):
+            raise RuntimeError("Local model busy")
+        try:
+            return self._extract_admitted(text, context_turns, memory_evidence)
+        finally:
+            if self.admission_slot is not None:
+                self.admission_slot.release()
+
+    def _extract_admitted(self, text: str, context_turns: list[str],
+                          memory_evidence: list[dict] | None) -> list[dict]:
         messages = [
             {"role": "system", "content": EXTRACTOR_INSTRUCTION},
             {"role": "user", "content": untrusted_user_payload(text, context_turns=context_turns, memory_evidence=memory_evidence)},

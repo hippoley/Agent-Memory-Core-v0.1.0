@@ -10,16 +10,45 @@ All reads are scoped to tenant_id. This is not an authorization engine: callers
 must authenticate/authorize before calling; tenant scoping is defense-in-depth.
 """
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import sqlite3
+import threading
 import uuid
 from pathlib import Path
 from typing import Optional
 
 
+_clock_lock = threading.Lock()
+_last_clock_value: Optional[datetime] = None
+
+
+def _logical_time(*, strictly_after_wall: bool = False) -> str:
+    """Return a process-local, strictly increasing UTC timestamp."""
+    global _last_clock_value
+    wall = datetime.now(timezone.utc)
+    if strictly_after_wall:
+        wall += timedelta(microseconds=1)
+    with _clock_lock:
+        if _last_clock_value is not None and wall <= _last_clock_value:
+            wall = _last_clock_value + timedelta(microseconds=1)
+        _last_clock_value = wall
+    return wall.isoformat(timespec="microseconds")
+
+
 def utcnow():
-    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+    return _logical_time()
+
+
+def _superseding_time():
+    """Place a state-ending timestamp just after the current wall-clock tick.
+
+    Some platforms expose sub-millisecond formatting but update their wall
+    clock less frequently. Without this epsilon, a snapshot captured immediately
+    before ``forget`` can equal ``superseded_at`` and be misclassified as a
+    post-forget read. The one-microsecond bias preserves that causal boundary.
+    """
+    return _logical_time(strictly_after_wall=True)
 
 
 def _require_aware(ts: str) -> str:
@@ -97,7 +126,8 @@ class MemoryStore:
             raise ValueError("tenant, subject, predicate, value and source required")
         valid_from = _require_aware(valid_from)
         valid_to = _require_aware(valid_to) if valid_to else None
-        recorded_at = _require_aware(recorded_at) if recorded_at else utcnow()
+        recorded_at = (_require_aware(recorded_at) if recorded_at else
+                       _superseding_time() if replaces_id else utcnow())
         if valid_to and valid_to <= valid_from:
             raise ValueError("valid_to must exceed valid_from")
         mid = str(uuid.uuid4())
@@ -156,7 +186,7 @@ class MemoryStore:
         """
         if not tenant_id or not memory_id:
             raise ValueError("tenant and memory_id required")
-        stamp = utcnow()
+        stamp = _superseding_time()
         self.db.execute("BEGIN IMMEDIATE")
         try:
             row = self.db.execute(

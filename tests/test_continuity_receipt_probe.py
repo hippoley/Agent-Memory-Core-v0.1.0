@@ -213,5 +213,6 @@ def test_vector_runner_rejects_corrupted_expectations(tmp_path):
         capture_output=True, text=True, check=False)
     assert done.returncode == 1
     report = json.loads(done.stdout)
+    assert "error" not in report, report
     assert report["failed"] == 1
     assert report["all_passed"] is False

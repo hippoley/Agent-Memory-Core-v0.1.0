@@ -19,4 +19,4 @@ def test_age_separate_migration():
 
 def test_postgres_module_parses_without_optional_dependency():
     path=Path(__file__).resolve().parents[1]/"src/agent_memory_core/postgres.py"
-    ast.parse(path.read_text())
+    ast.parse(path.read_text(encoding="utf-8"))

@@ -128,6 +128,37 @@ def test_sqlite_soft_forget_excludes_from_recall_and_keeps_history(tmp_path):
         db.close()
 
 
+def test_sqlite_forget_orders_equal_wall_clock_reads(monkeypatch, tmp_path):
+    """Coarse clocks still preserve before/after forget causality."""
+    import agent_memory_core.store as store
+
+    fixed = datetime(2026, 12, 11, 2, 0, tzinfo=timezone.utc)
+
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed if tz else fixed.replace(tzinfo=None)
+
+    monkeypatch.setattr(store, "datetime", FrozenDateTime)
+    store._last_clock_value = None
+    db = store.MemoryStore(tmp_path / "coarse-clock.db")
+    try:
+        mid = db.remember(
+            tenant_id="home", subject_id="bedroom", predicate="noise",
+            value=json.dumps({"level": "quiet"}), source_id="dialogue-1",
+            valid_from="2026-11-11T00:00:00+00:00")
+        snapshot = fixed.isoformat()
+        assert db.forget(tenant_id="home", memory_id=mid) is True
+        assert db.recall(tenant_id="home", subject_id="bedroom") == []
+        historical = db.recall(
+            tenant_id="home", subject_id="bedroom",
+            valid_at=snapshot, known_at=snapshot)
+        assert [record.id for record in historical] == [mid]
+    finally:
+        db.close()
+        store._last_clock_value = None
+
+
 def test_forget_requires_identity():
     from agent_memory_core.store import MemoryStore
     db=MemoryStore(":memory:")

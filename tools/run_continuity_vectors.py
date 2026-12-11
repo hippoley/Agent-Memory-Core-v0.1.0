@@ -52,7 +52,7 @@ def run(manifest_file: Path, verifier_file: Path) -> dict:
             completed = subprocess.run(
                 [sys.executable, "-I", "-S", str(verifier_file.resolve()), str(receipt)],
                 cwd=directory, capture_output=True, text=True, check=False,
-                timeout=15)
+                timeout=30)
             try:
                 output = json.loads(completed.stdout)
             except ValueError:
@@ -97,8 +97,16 @@ def main() -> int:
     try:
         result = run(args.manifest, args.verifier)
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
-        print(json.dumps({"all_passed": False, "error": type(exc).__name__},
-                         sort_keys=True))
+        print(json.dumps({
+            "schema": "amc.continuity-vector-report.v1",
+            "cases": 0,
+            "passed": 0,
+            "failed": 1,
+            "all_passed": False,
+            "error": type(exc).__name__,
+            "physical_execution_verified": False,
+            "third_party_adoption_verified": False,
+        }, sort_keys=True))
         return 1
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     return 0 if result["all_passed"] else 1

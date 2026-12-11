@@ -4,7 +4,7 @@ from agent_memory_core.hybrid import HybridMemorySearch
 
 
 def test_hybrid_module_loads():
-    source=(Path(__file__).resolve().parents[1]/"src/agent_memory_core/hybrid.py").read_text()
+    source=(Path(__file__).resolve().parents[1]/"src/agent_memory_core/hybrid.py").read_text(encoding="utf-8")
     ast.parse(source)
 
 
@@ -68,7 +68,7 @@ def test_lexical_channel_matches_subject_and_predicate_too():
     # predicate and value — searching "主卧" must recall a claim whose value
     # never contains that wording, and an English question must still recall
     # the claim that carries its nouns.
-    source=(Path(__file__).resolve().parents[1]/"src/agent_memory_core/hybrid.py").read_text()
+    source=(Path(__file__).resolve().parents[1]/"src/agent_memory_core/hybrid.py").read_text(encoding="utf-8")
     assert "subject_id||' '||predicate" in source
     assert "position(lower(%s) in lower(" in source
     assert "CASE WHEN" in source  # multi-term scoring, not whole-string containment

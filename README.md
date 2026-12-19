@@ -562,4 +562,4 @@ See [CONTRIBUTING](CONTRIBUTING.md), [SECURITY](SECURITY.md), [User Story accept
 
 ## ASI platform integration
 
-This repository is one of the four retained implementation/reference assets in the 14-repository ASI platform. See [ASI integration role](docs/ASI-INTEGRATION.md) for ownership boundaries and conformance requirements.
+**Final GitHub repository name:** `asi-memory-core` (rename in place after review; preserve this repository's history and identity). This repository remains an independent implementation/reference asset in the 14-repository ASI platform. See [ASI integration role](docs/ASI-INTEGRATION.md) for ownership boundaries and conformance requirements.

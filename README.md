@@ -559,3 +559,7 @@ See [CONTRIBUTING](CONTRIBUTING.md), [SECURITY](SECURITY.md), [User Story accept
 [中文导览](docs/START-HERE.zh-CN.md) · [Interactive Atlas](docs/demo/index.html) · [API reference](docs/API-REFERENCE.md) · [Report an issue](https://github.com/hippoley/Agent-Memory-Core-v0.1.0/issues)
 
 </div>
+
+## ASI platform integration
+
+**Final GitHub repository name:** `asi-memory-core` (rename in place after review; preserve this repository's history and identity). This repository remains an independent implementation/reference asset in the 14-repository ASI platform. See [ASI integration role](docs/ASI-INTEGRATION.md) for ownership boundaries and conformance requirements.
